@@ -1,6 +1,6 @@
 /**
  * Tool for finding video links with grounded web search.
- * Uses OpenAI web search with a specialized prompt for video search.
+ * Uses grounded web search with a specialized prompt for video search.
  */
 
 import { getErrorMessage } from '@tg-bot/common'

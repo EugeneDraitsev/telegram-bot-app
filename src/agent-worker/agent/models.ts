@@ -87,8 +87,8 @@ export const CODE_EXECUTION_ROLE: ModelRole = {
 
 /** Web-backed search tools. */
 export const WEB_SEARCH_ROLE: ModelRole = {
-  primary: openai('gpt-6-luna', 'low'),
-  fallback: openai('gpt-5.6-luna', 'low'),
+  primary: anthropic('claude-opus-5-5', 'low'),
+  fallback: openai('gpt-6.2-sol', 'low'),
   timeoutMs: 24_000,
 }
 

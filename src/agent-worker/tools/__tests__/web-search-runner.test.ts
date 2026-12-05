@@ -4,7 +4,7 @@ import {
   WEB_SEARCH_ROLE,
   WEB_SEARCH_TOTAL_TIMEOUT_MS,
 } from '../../agent/models'
-import type { searchWebOpenAi } from '../../services/openai-web-search'
+import type { searchWeb } from '../../services/web-search'
 import { runWithToolContext } from '../context'
 import { searchWebWithFallback } from '../web-search-runner'
 
@@ -22,10 +22,7 @@ describe('searchWebWithFallback', () => {
 
   test('returns the primary result without invoking fallback', async () => {
     const search = jest
-      .fn<
-        ReturnType<typeof searchWebOpenAi>,
-        Parameters<typeof searchWebOpenAi>
-      >()
+      .fn<ReturnType<typeof searchWeb>, Parameters<typeof searchWeb>>()
       .mockResolvedValue('fresh')
 
     await expect(
@@ -51,11 +48,8 @@ describe('searchWebWithFallback', () => {
 
   test('falls back after a failed primary search attempt', async () => {
     const search = jest
-      .fn<
-        ReturnType<typeof searchWebOpenAi>,
-        Parameters<typeof searchWebOpenAi>
-      >()
-      .mockRejectedValueOnce(new Error('Luna unavailable'))
+      .fn<ReturnType<typeof searchWeb>, Parameters<typeof searchWeb>>()
+      .mockRejectedValueOnce(new Error('Primary unavailable'))
       .mockResolvedValueOnce('fallback result')
 
     await expect(

@@ -2,9 +2,9 @@ import { getErrorMessage, logger, type MetricSource } from '@tg-bot/common'
 import { WEB_SEARCH_ROLE } from '../agent/models'
 import {
   type SearchWebOptions,
-  searchWebOpenAi,
+  searchWeb,
   type WebSearchResponseFormat,
-} from '../services/openai-web-search'
+} from '../services/web-search'
 import { trackToolModelCall } from './context'
 
 export interface WebSearchTrackingOptions {
@@ -12,14 +12,14 @@ export interface WebSearchTrackingOptions {
   attribution?: { source: MetricSource; command?: string }
 }
 
-type SearchWebAttempt = typeof searchWebOpenAi
+type SearchWebAttempt = typeof searchWeb
 
 export async function searchWebWithFallback(
   query: string,
   format: WebSearchResponseFormat = 'brief',
   options: SearchWebOptions = {},
   tracking: WebSearchTrackingOptions = {},
-  search: SearchWebAttempt = searchWebOpenAi,
+  search: SearchWebAttempt = searchWeb,
 ): Promise<string> {
   const name = tracking.name ?? 'web_search'
   const { primary, fallback } = WEB_SEARCH_ROLE
