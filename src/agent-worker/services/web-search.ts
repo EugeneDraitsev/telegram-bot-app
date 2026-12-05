@@ -1,7 +1,7 @@
 import { generateText, type ToolSet } from 'ai'
 
 import {
-  getAiSdkGoogleTools,
+  getAiSdkAnthropicTools,
   getAiSdkLanguageModel,
   getAiSdkOpenAiTools,
   getErrorMessage,
@@ -22,9 +22,10 @@ export interface SearchWebOptions {
 }
 
 function getProviderTools(choice: ModelChoice): ToolSet {
-  if (choice.config.provider === 'google') {
+  if (choice.config.provider === 'anthropic') {
     return {
-      google_search: getAiSdkGoogleTools().googleSearch({}),
+      // Each search is billed and adds seconds; three fit the attempt budget.
+      web_search: getAiSdkAnthropicTools().webSearch_20260209({ maxUses: 3 }),
     }
   }
 
@@ -51,12 +52,14 @@ function buildSearchPrompt(
   return [
     'Search the web before answering.',
     'Prefer current, reliable sources. If sources conflict, say so.',
+    'Include the source URLs.',
+    `Current date (UTC): ${new Date().toISOString().slice(0, 10)}`,
     formatInstruction,
     `Query: ${query}`,
   ].join('\n')
 }
 
-export async function searchWebOpenAi(
+export async function searchWeb(
   query: string,
   format: WebSearchResponseFormat = 'brief',
   options: SearchWebOptions = {},

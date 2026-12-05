@@ -73,6 +73,10 @@ export function getAiSdkLanguageModel(config: AiModelConfig): LanguageModel {
   return getAiSdkOpenAiProvider().responses(config.model)
 }
 
+export function getAiSdkAnthropicTools() {
+  return getAiSdkAnthropicProvider().tools
+}
+
 export function getAiSdkGoogleTools() {
   return getAiSdkGoogleProvider().tools
 }

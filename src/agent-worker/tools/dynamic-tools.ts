@@ -11,7 +11,7 @@ import {
 import type {
   SearchWebOptions,
   WebSearchResponseFormat,
-} from '../services/openai-web-search'
+} from '../services/web-search'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
 import {
