@@ -251,7 +251,7 @@ describe('shouldEngageWithMessage', () => {
       expect.objectContaining({
         prompt: expect.stringContaining(`Current message: ${reactionText}`),
         system: expect.stringContaining(
-          'Treat reply-to-THIS-bot as weak context only',
+          'Reactions, laughter, praise, thanks and side comments do not.',
         ),
       }),
     )
