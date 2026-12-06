@@ -146,10 +146,10 @@ describe('shouldEngageWithMessage', () => {
     )
   })
 
-  test('treats a leading bot vocative without a comma as an address', async () => {
+  test('treats a bot vocative anywhere in the message as an address', async () => {
     mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
 
-    const text = 'бот форест еще за нипов катает?'
+    const text = 'а форест еще за нипов катает бот?'
 
     await expect(
       shouldEngageWithMessage({
@@ -162,7 +162,9 @@ describe('shouldEngageWithMessage', () => {
 
     expect(mockGenerateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        system: expect.stringContaining('Chat users often skip the comma.'),
+        system: expect.stringContaining(
+          'The vocative can stand anywhere in the message',
+        ),
         prompt: text,
       }),
     )

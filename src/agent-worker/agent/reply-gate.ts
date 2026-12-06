@@ -83,7 +83,9 @@ Examples:
 - "бот" alone -> IGNORE
 - "бот, придумай мне развлечение" -> ENGAGE
 - "бот, нагенерь ландшафтный дизайн" -> ENGAGE
-- "бот форест еще за нипов катает?" -> ENGAGE (leading vocative without a comma)
+- "бот форест еще за нипов катает?" -> ENGAGE (vocative without a comma)
+- "слушай бот, кто выиграл мейджор?" -> ENGAGE (vocative in the middle)
+- "а сколько симпл заработал за карьеру бот?" -> ENGAGE (vocative at the end)
 - "форест опять бот какой-то" -> IGNORE (slang about a player, not an address)
 - "бот, его вставь", replying to a human's image -> ENGAGE
 - "бот, ты ошибся: это Андрей" -> ENGAGE (direct correction)
@@ -109,7 +111,8 @@ IGNORE if any of these apply:
 Mention nuance:
 - Presence of THIS bot username alone is NOT enough.
 - A natural-language vocative such as "бот, ...", "ботик, ...", or "bot, ..." is strong evidence that the user is talking TO THIS bot, even without an @username. Known bot aliases from memory work the same way. Engage when the rest of that message contains a request, question, follow-up, or explicit conversational greeting.
-- Chat users often skip the comma. A message that opens with "бот" or "ботик" followed by a question or request is the same vocative, even when the next word is a name.
+- The vocative can stand anywhere in the message: at the start, in the middle or at the end. Chat users often skip its commas, even when a name follows "бот".
+- "бот" used as a word about someone else is gamer slang for a weak player, not an address.
 - Still use the full sentence to distinguish direct address from third-person discussion about a bot. Do not rely on a keyword alone.
 - If THIS bot and another account are both mentioned, engage only with a clear direct ask to THIS bot; otherwise ignore.
 
