@@ -146,6 +146,28 @@ describe('shouldEngageWithMessage', () => {
     )
   })
 
+  test('treats a leading bot vocative without a comma as an address', async () => {
+    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
+
+    const text = 'бот форест еще за нипов катает?'
+
+    await expect(
+      shouldEngageWithMessage({
+        message: { text, chat: { id: 777 } } as Message,
+        textContent: text,
+        hasMedia: false,
+        botInfo: OUR_BOT,
+      }),
+    ).resolves.toBe(true)
+
+    expect(mockGenerateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringContaining('Chat users often skip the comma.'),
+        prompt: text,
+      }),
+    )
+  })
+
   test('lets the model ignore standalone project planning chat messages', async () => {
     const text =
       'я хочу снять видос как заставка сериала друзья, где мы все бежим и по очереди садимся на диван'
