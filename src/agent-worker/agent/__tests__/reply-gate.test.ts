@@ -146,6 +146,30 @@ describe('shouldEngageWithMessage', () => {
     )
   })
 
+  test('treats a bot vocative anywhere in the message as an address', async () => {
+    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
+
+    const text = 'а форест еще за нипов катает бот?'
+
+    await expect(
+      shouldEngageWithMessage({
+        message: { text, chat: { id: 777 } } as Message,
+        textContent: text,
+        hasMedia: false,
+        botInfo: OUR_BOT,
+      }),
+    ).resolves.toBe(true)
+
+    expect(mockGenerateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringContaining(
+          'The vocative can stand anywhere in the message',
+        ),
+        prompt: text,
+      }),
+    )
+  })
+
   test('lets the model ignore standalone project planning chat messages', async () => {
     const text =
       'я хочу снять видос как заставка сериала друзья, где мы все бежим и по очереди садимся на диван'
@@ -227,7 +251,7 @@ describe('shouldEngageWithMessage', () => {
       expect.objectContaining({
         prompt: expect.stringContaining(`Current message: ${reactionText}`),
         system: expect.stringContaining(
-          'Treat reply-to-THIS-bot as weak context only',
+          'Reactions, laughter, praise, thanks and side comments do not.',
         ),
       }),
     )

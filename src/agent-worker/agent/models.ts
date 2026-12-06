@@ -89,7 +89,7 @@ export const CODE_EXECUTION_ROLE: ModelRole = {
 export const WEB_SEARCH_ROLE: ModelRole = {
   primary: anthropic('claude-opus-5-5', 'low'),
   fallback: openai('gpt-6.2-sol', 'low'),
-  timeoutMs: 24_000,
+  timeoutMs: 30_000,
 }
 
 /** Budget for a web search tool call: both attempts plus room between them. */
