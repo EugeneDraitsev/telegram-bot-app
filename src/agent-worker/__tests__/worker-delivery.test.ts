@@ -25,9 +25,11 @@ const event = {
 } as SQSEvent
 
 beforeAll(async () => {
-  const createBot = jest
-    .spyOn(common, 'createBot')
-    .mockReturnValue({ api: {} } as ReturnType<typeof common.createBot>)
+  const createBot = jest.spyOn(common, 'createBot').mockReturnValue({
+    api: {},
+    isInited: () => true,
+    botInfo: { id: 99, username: 'test_bot' },
+  } as ReturnType<typeof common.createBot>)
   // Bun exposes the TS default directly; NodeNext types add a CJS wrapper.
   worker = (await import('../index.js')).default as unknown as typeof worker
   createBot.mockRestore()

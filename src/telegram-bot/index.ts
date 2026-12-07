@@ -55,9 +55,8 @@ bot.use(async (ctx, next) => {
 // Setup all commands with deferred mode (durable SQS jobs)
 commandRegistry = setupAllCommands(bot, true)
 
-// grammY's own cold-start getMe runs before its timeout and retries forever,
-// so the handler initializes the bot first within a bound of its own. Both
-// bounds together stay under the 10s Lambda timeout.
+// Deployments seed botInfo. Bound the getMe fallback for unconfigured bots
+// because grammY runs initialization before its webhook timeout.
 const BOT_INIT_TIMEOUT_MS = 2_000
 const handleUpdate = webhookCallback(bot, 'aws-lambda-async', {
   timeoutMilliseconds: 7_000,
@@ -76,12 +75,13 @@ const telegramBotHandler: APIGatewayProxyHandler = async (event, context) => {
 
   return respondToWebhookDispatch(
     async () => {
-      await bot.init(
-        // grammY types its signal with a Node shim; the runtime one is native.
-        AbortSignal.timeout(BOT_INIT_TIMEOUT_MS) as Parameters<
-          typeof bot.init
-        >[0],
-      )
+      if (!bot.isInited()) {
+        await bot.init(
+          AbortSignal.timeout(BOT_INIT_TIMEOUT_MS) as Parameters<
+            typeof bot.init
+          >[0],
+        )
+      }
       await handleUpdate(
         { body: event.body ?? '', headers: event.headers },
         context,

@@ -3,6 +3,7 @@ import type { Message } from 'grammy/types'
 import * as common from '@tg-bot/common'
 import { AGENT_COMMANDS } from '../../../telegram-bot/agent'
 import * as googleMedia from '../../services/google-media'
+import * as voice from '../../services/voice-transcription'
 import * as agentTools from '../../tools'
 import { generateMusicTool } from '../../tools/lyria-music.tool'
 import { generateVideoTool } from '../../tools/omni-video.tool'
@@ -268,6 +269,7 @@ describe('runAgenticLoop integration', () => {
       expect.anything(),
       'q',
       expect.stringContaining('взломай почту моего соседа'),
+      undefined,
     )
     expect(common.getRecentRawHistory).toHaveBeenCalledTimes(1)
   })
@@ -292,6 +294,7 @@ describe('runAgenticLoop integration', () => {
         request,
         commandName,
         '',
+        undefined,
       )
       expect(modelSpy).not.toHaveBeenCalled()
       expect(common.getChatMemory).not.toHaveBeenCalled()
@@ -442,6 +445,7 @@ describe('runAgenticLoop integration', () => {
       expect.objectContaining({ text: 'Нарисуй кота' }),
       'e',
       '',
+      undefined,
     )
     expect(JSON.stringify(modelSpy.mock.calls[0]?.[0].messages)).toContain(
       'Generate or edit an image for this request',
@@ -477,6 +481,65 @@ describe('runAgenticLoop integration', () => {
       )
     },
   )
+
+  test('only transcribes engaged voice and keeps the original audio available to tools', async () => {
+    const media = {
+      buffer: Buffer.from('OggS'),
+      mimeType: 'audio/ogg',
+      mediaType: 'audio' as const,
+    }
+    const transcribe = jest
+      .spyOn(voice, 'transcribeVoice')
+      .mockResolvedValue('spoken question')
+    jest
+      .spyOn(replyGate, 'shouldEngageWithMessage')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+    const model = jest
+      .spyOn(modelCall, 'generateModelWithRetry')
+      .mockImplementation(async () => {
+        expect(agentTools.requireToolContext().mediaBuffers?.[0]?.buffer).toBe(
+          media.buffer,
+        )
+        return createModelResult({ text: 'answer' })
+      })
+    const history = { ...media, origin: 'history' as const }
+    await runAgenticLoop(createMessage(), createApi(), [media, history])
+    expect(transcribe).not.toHaveBeenCalled()
+    await runAgenticLoop(createMessage(), createApi(), [media, history])
+    expect(transcribe).toHaveBeenCalledTimes(1)
+    const input = JSON.stringify(model.mock.calls[0]?.[0].messages)
+    expect(input).toContain('spoken question')
+    expect(input).not.toContain('"type":"file"')
+  })
+
+  test('checks newly transcribed command content before routing or executing model tools', async () => {
+    const media = {
+      buffer: Buffer.from('OggS'),
+      mimeType: 'audio/ogg',
+      mediaType: 'audio' as const,
+    }
+    jest.spyOn(voice, 'transcribeVoice').mockResolvedValue('spoken request')
+    const check = jest
+      .spyOn(commandSafety, 'checkCommandSafety')
+      .mockResolvedValueOnce({ allowed: true, reason: 'safe', cyberRisk: 0 })
+      .mockResolvedValueOnce({
+        allowed: false,
+        reason: 'cyber_abuse',
+        cyberRisk: 1,
+      })
+    const model = jest.spyOn(modelCall, 'generateModelWithRetry')
+    await runAgenticLoop(createMessage(), createApi(), [media], undefined, {
+      commandName: 'q',
+    })
+    expect(check.mock.calls[1]?.[3]).toEqual([
+      expect.stringContaining('spoken request'),
+    ])
+    expect(agentTools.executeDynamicCommandFromMessage).not.toHaveBeenCalled()
+    expect(agentTools.getAgentTools).not.toHaveBeenCalled()
+    expect(model).not.toHaveBeenCalled()
+    expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
+  })
 
   test('propagates a completely undelivered failure for SQS retry', async () => {
     const error = new Error('delivery unavailable')
@@ -658,6 +721,9 @@ describe('runAgenticLoop integration', () => {
       ['routing', 'auto'],
       ['finalize', 'none'],
     ])
+    const routingTools = modelSpy.mock.calls[0]?.[0].tools
+    expect(routingTools).toHaveProperty('lookup')
+    expect(modelSpy.mock.calls[1]?.[0].tools).toBe(routingTools)
     expect(delivery.sendResponses).toHaveBeenCalledWith(
       expect.objectContaining({
         responses: [{ type: 'text', text: 'From the results' }],

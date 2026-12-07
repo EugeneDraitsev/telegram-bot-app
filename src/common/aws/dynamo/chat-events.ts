@@ -5,6 +5,7 @@ import { logger } from '../../logger'
 import type { ChatEvent } from '../../types'
 import {
   dynamoCountAll,
+  dynamoQuery,
   dynamoQueryAll,
   dynamoTransactWrite,
   getOptionalEnv,
@@ -17,8 +18,10 @@ import {
   CHAT_EVENTS_TABLE_NAME,
   CHAT_USER_STATISTICS_TABLE_NAME,
 } from './table-names'
+import { chatConnectionsQuery } from './websocket-connections'
 
 const TELEGRAM_EVENT_ID_SPACE = 1_000_000
+const SUBSCRIPTION_PROBE_TIMEOUT_MS = 1_000
 
 export function getChatEventSortKey(date: number, messageId?: number): number {
   const dateMs = date < 10_000_000_000 ? date * 1000 : date
@@ -36,10 +39,8 @@ export function shouldSkipStatsBroadcast(): boolean {
   return isOffline() && process.env.ENABLE_LOCAL_WEBSOCKET_BROADCAST !== 'true'
 }
 
-const invokeStatsBroadcast = (chatId: string) => {
-  if (shouldSkipStatsBroadcast()) {
-    return Promise.resolve()
-  }
+const invokeStatsBroadcast = async (chatId: string) => {
+  if (shouldSkipStatsBroadcast()) return
 
   const broadcastFunctionName = getOptionalEnv(
     'WEBSOCKET_BROADCAST_FUNCTION_NAME',
@@ -47,7 +48,18 @@ const invokeStatsBroadcast = (chatId: string) => {
 
   if (!broadcastFunctionName) {
     logger.warn({ chatId }, 'broadcast function is not configured')
-    return Promise.resolve()
+    return
+  }
+
+  try {
+    const { Count } = await dynamoQuery(
+      { ...chatConnectionsQuery(chatId), Select: 'COUNT', Limit: 1 },
+      AbortSignal.timeout(SUBSCRIPTION_PROBE_TIMEOUT_MS),
+    )
+    if (Count === 0) return
+  } catch (error) {
+    // The broadcast worker can still resolve subscribers if this probe fails.
+    logger.warn({ chatId, error }, 'websocket.subscription_probe_failed')
   }
 
   return invokeLambda({

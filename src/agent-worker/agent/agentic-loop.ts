@@ -22,6 +22,7 @@ import {
 } from '@tg-bot/common'
 import { isAgentCommand } from '../../telegram-bot/agent'
 import { prepareAgentCommandMessage } from '../commands'
+import { transcribeVoice } from '../services/voice-transcription'
 import {
   executeDynamicCommandFromMessage,
   getAgentTools,
@@ -145,13 +146,7 @@ function pushImageContent(parts: UserContentPart[], media: MediaBuffer) {
   })
 }
 
-function pushAudioContent(parts: UserContentPart[], media: MediaBuffer) {
-  parts.push({
-    type: 'file',
-    data: media.buffer,
-    mediaType: media.mimeType,
-  })
-}
+type RequestMedia = MediaBuffer & { transcript?: string }
 
 function getMediaGroupKey(media: MediaBuffer, index: number): string {
   const context = media.context
@@ -198,7 +193,7 @@ function formatMessageContext(
 export function buildInitialInput(
   message: Message,
   textContent: string,
-  mediaBuffers: MediaBuffer[] | undefined,
+  mediaBuffers: RequestMedia[] | undefined,
 ): ModelMessage[] {
   const parts: UserContentPart[] = []
   const indexedMedia = (mediaBuffers ?? [])
@@ -242,7 +237,12 @@ export function buildInitialInput(
       if (media.mediaType === 'image') {
         pushImageContent(parts, media)
       } else if (media.mediaType === 'audio') {
-        pushAudioContent(parts, media)
+        parts.push({
+          type: 'text',
+          text: media.transcript
+            ? `Voice transcript: ${JSON.stringify(media.transcript)}`
+            : 'Voice transcript unavailable. Ask for the missing words if needed.',
+        })
       } else {
         parts.push({
           type: 'text',
@@ -442,7 +442,7 @@ export async function runAgenticLoop(
         return historyLoad
       }
 
-      if (bypassReplyGate) {
+      const allowCommand = async (voiceTranscripts?: string[]) => {
         const safety = await checkCommandSafety(
           incomingMessage,
           options.commandName,
@@ -451,22 +451,52 @@ export async function runAgenticLoop(
             message.message_id,
             COMMAND_SAFETY_HISTORY_LIMIT,
           ),
+          voiceTranscripts,
         )
-        if (!safety.allowed) {
-          const text = await createCommandSafetyReply(
-            safety,
-            chatId,
-            options.commandName,
-          )
-          await sendResponses({
-            responses: [{ type: 'text', text }],
-            chatId,
-            replyToMessageId: deliveryReplyMessageId,
-            api,
-            onDelivered,
-          })
-          return
-        }
+        if (safety.allowed) return true
+        const text = await createCommandSafetyReply(
+          safety,
+          chatId,
+          options.commandName,
+        )
+        await sendResponses({
+          responses: [{ type: 'text', text }],
+          chatId,
+          replyToMessageId: deliveryReplyMessageId,
+          api,
+          onDelivered,
+        })
+        return false
+      }
+
+      const workerDeadline =
+        (options.invocationDeadline ?? Number.POSITIVE_INFINITY) -
+        DELIVERY_RESERVE_MS
+      const loadRequestMedia = async () => {
+        const media = mediaBuffers ?? (await options.loadMedia?.()) ?? []
+        return Promise.all(
+          media.map(async (item): Promise<RequestMedia> => {
+            if (item.mediaType !== 'audio' || item.origin === 'history')
+              return item
+            return {
+              ...item,
+              transcript: await transcribeVoice(item.buffer, workerDeadline),
+            }
+          }),
+        )
+      }
+      let commandMedia: RequestMedia[] | undefined
+      if (bypassReplyGate) {
+        if (!(await allowCommand())) return
+        commandMedia = await loadRequestMedia()
+        const transcripts = commandMedia.flatMap((media) =>
+          media.transcript
+            ? [
+                `${formatMessageContext(media.context, media)}\n${media.transcript}`,
+              ]
+            : [],
+        )
+        if (transcripts.length && !(await allowCommand(transcripts))) return
       }
 
       const handledByDynamicCommand = await runDynamicCommand({
@@ -545,7 +575,7 @@ export async function runAgenticLoop(
       // Load tools + history in parallel (only after gate confirms we'll respond)
       const preloadStartedAt = Date.now()
       logger.info({ ...messageMeta }, 'loop.preload_start')
-      const [loadedTools, rawHistory, loadedMedia] = await Promise.all([
+      const [loadedTools, rawHistory, requestMediaBuffers] = await Promise.all([
         preloadWithFallback({
           chatId,
           name: 'agent_tools',
@@ -553,7 +583,7 @@ export async function runAgenticLoop(
           fallback: getBaseAgentTools(),
         }),
         loadRecentHistory(),
-        mediaBuffers ?? options.loadMedia?.() ?? [],
+        commandMedia ?? loadRequestMedia(),
       ])
       const agentTools = loadedTools.filter((tool) =>
         isToolAvailableInChat(tool, message.chat),
@@ -578,7 +608,6 @@ export async function runAgenticLoop(
       // intentionally selects one message through load_chat_media. Only media
       // attached to the current message, its reply target, or their albums is
       // visible to the routing model.
-      const requestMediaBuffers = [...loadedMedia]
       const inputMediaCount = requestMediaBuffers.length
       await withToolMediaBuffers(requestMediaBuffers, async () => {
         const contextBlock = buildContextBlock(
@@ -621,8 +650,7 @@ export async function runAgenticLoop(
           toolByName,
           chatId,
           chatRole,
-          (options.invocationDeadline ?? Number.POSITIVE_INFINITY) -
-            DELIVERY_RESERVE_MS,
+          workerDeadline,
         )
 
         // Collect any responses produced by tools (media, text drafts, etc.)

@@ -288,6 +288,7 @@ export async function runToolLoop(
   const deadline = Date.now() + role.toolLoopBudgetMs
   // Set when the loop stops before the model has read the latest tool results.
   let toolResultsUnread = false
+  const declaredTools = Object.keys(tools).length ? tools : undefined
   let activeChoice = role.primary
   // Once the loop has switched to the fallback there is nothing left to fall
   // back to, so later iterations retry the fallback itself.
@@ -308,7 +309,7 @@ export async function runToolLoop(
         {
           messages: input,
           system: systemInstruction,
-          tools: Object.keys(tools).length ? tools : undefined,
+          tools: declaredTools,
           toolChoice: 'auto',
         },
         {
@@ -486,6 +487,8 @@ export async function runToolLoop(
             },
           ],
           system: systemInstruction,
+          // Anthropic binds prior thinking blocks to the declared tool schemas.
+          tools: declaredTools,
           toolChoice: 'none',
         },
         {

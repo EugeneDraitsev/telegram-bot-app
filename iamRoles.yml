@@ -176,6 +176,9 @@ Resources:
                 Resource:
                   - arn:aws:dynamodb:*:*:table/${self:custom.chatConfigurationTableName}
               - Effect: Allow
+                Action: dynamodb:Query
+                Resource: arn:aws:dynamodb:*:*:table/${self:custom.websocketConnectionsTableName}/index/${self:custom.websocketConnectionsChatIdIndexName}
+              - Effect: Allow
                 Action:
                   - lambda:InvokeFunction
                 Resource:

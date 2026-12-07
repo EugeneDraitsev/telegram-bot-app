@@ -1,62 +1,36 @@
 import { createOpenAI } from '@ai-sdk/openai'
 
-describe('OpenAI audio wire request', () => {
-  test('forwards Telegram audio file parts through the Responses API', async () => {
-    let requestBody: Record<string, unknown> | undefined
-    const fetchMock = jest.fn(async (_input: unknown, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
-      return new Response(
-        JSON.stringify({
-          error: {
-            message: 'stop after capturing request',
-            type: 'invalid_request_error',
-          },
-        }),
-        {
-          status: 400,
-          headers: { 'content-type': 'application/json' },
-        },
-      )
-    })
-    const provider = createOpenAI({
-      apiKey: 'test-key',
-      fetch: fetchMock as unknown as typeof fetch,
-    })
+import * as common from '@tg-bot/common'
+import * as context from '../../tools/context'
+import { transcribeVoice } from '../voice-transcription'
 
-    await expect(
-      provider.responses('test-model').doGenerate({
-        prompt: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'file',
-                data: { type: 'data', data: Buffer.from('voice') },
-                mediaType: 'audio/ogg',
-              },
-            ],
-          },
-        ],
-        providerOptions: {
-          openai: { passThroughUnsupportedFiles: true },
-        },
-      }),
-    ).rejects.toThrow('stop after capturing request')
+afterEach(() => jest.restoreAllMocks())
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(requestBody).toEqual(
-      expect.objectContaining({
-        input: [
-          expect.objectContaining({
-            content: [
-              expect.objectContaining({
-                type: 'input_file',
-                file_data: 'data:audio/ogg;base64,dm9pY2U=',
-              }),
-            ],
-          }),
-        ],
-      }),
+test('sends Telegram voice as an OGG upload to the transcription endpoint', async () => {
+  const audio = Buffer.from('OggS-test-audio')
+  const fetchMock = jest.fn(
+    async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(url).endsWith('/audio/transcriptions')).toBe(true)
+      const form = await new Request(url, init).formData()
+      const file = form.get('file') as File
+      expect(file.name).toBe('audio.ogg')
+      expect(file.type).toBe('audio/ogg')
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(audio)
+      return Response.json({ text: ' decoded voice ' })
+    },
+  )
+  jest
+    .spyOn(common, 'getAiSdkOpenAiProvider')
+    .mockReturnValue(
+      createOpenAI({ apiKey: 'test-key', fetch: fetchMock as typeof fetch }),
     )
-  })
+  const track = jest
+    .spyOn(context, 'trackToolModelCall')
+    .mockImplementation((_options, run) => run())
+  await expect(transcribeVoice(audio, Date.now() + 5000)).resolves.toBe(
+    'decoded voice',
+  )
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  await expect(transcribeVoice(audio, Date.now() - 1)).resolves.toBeUndefined()
+  expect(track).toHaveBeenCalledTimes(1)
 })
