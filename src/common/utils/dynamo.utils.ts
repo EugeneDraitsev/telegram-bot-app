@@ -56,9 +56,10 @@ type DynamoDocumentKey = Record<string, string | number>
 
 export const dynamoQuery = (
   params: QueryCommandInput,
+  abortSignal?: AbortSignal,
 ): Promise<QueryCommandOutput> => {
   const command = new QueryCommand(params)
-  return docClient.send(command)
+  return docClient.send(command, { abortSignal })
 }
 
 export const dynamoGetItem = (

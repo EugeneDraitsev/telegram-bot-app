@@ -50,6 +50,7 @@ functions:
         - Arn
     environment:
       TOKEN: ${env:TOKEN}
+      TELEGRAM_BOT_INFO: &telegramBotInfo ${env:TELEGRAM_BOT_INFO, ''}
       TELEGRAM_WEBHOOK_SECRET: ${env:TELEGRAM_WEBHOOK_SECRET}
       REPLY_WORKER_QUEUE_URL:
         Ref: TelegramReplyWorkerQueue
@@ -115,6 +116,7 @@ functions:
           maximumConcurrency: 5
     environment:
       TOKEN: ${env:TOKEN}
+      TELEGRAM_BOT_INFO: *telegramBotInfo
       STATISTICS_ACCESS_SECRET: ${env:STATISTICS_ACCESS_SECRET}
       BRAVE_API_KEY: ${env:BRAVE_API_KEY}
       COMMON_GOOGLE_API_KEY: ${env:COMMON_GOOGLE_API_KEY}
@@ -149,6 +151,7 @@ functions:
           maximumConcurrency: 5
     environment:
       TOKEN: ${env:TOKEN}
+      TELEGRAM_BOT_INFO: *telegramBotInfo
       BRAVE_API_KEY: ${env:BRAVE_API_KEY}
       OPEN_WEATHER_MAP_TOKEN: ${env:OPEN_WEATHER_MAP_TOKEN}
       OPENAI_API_KEY: ${env:OPENAI_API_KEY}

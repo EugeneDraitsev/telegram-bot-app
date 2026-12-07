@@ -23,17 +23,10 @@ export interface AgentWorkerPayload {
   commandName?: string
 }
 
-let cachedBotInfo: BotIdentity | undefined
-
 async function resolveBotInfo(): Promise<BotIdentity | undefined> {
-  if (cachedBotInfo?.id) {
-    return cachedBotInfo
-  }
-
   try {
-    const me = await bot.api.getMe()
-    cachedBotInfo = { id: me.id, username: me.username }
-    return cachedBotInfo
+    if (!bot.isInited()) bot.botInfo = await bot.api.getMe()
+    return bot.botInfo
   } catch (error) {
     logger.warn({ error }, 'worker.bot_info_unavailable')
     return undefined

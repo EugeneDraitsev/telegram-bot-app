@@ -81,6 +81,16 @@ describe('agentic chat configuration infrastructure', () => {
     expect(ingressRole).not.toContain('dynamodb:UpdateItem')
   })
 
+  test('lets the activity worker probe the WebSocket subscriptions index', () => {
+    const role = iamRoles
+      .split('  TelegramActivityWorkerRole:')[1]
+      ?.split('  CurrencySchedulerRole:')[0]
+    expect(role).toContain('Action: dynamodb:Query')
+    expect(role).toContain(
+      `table/\${self:custom.websocketConnectionsTableName}/index/\${self:custom.websocketConnectionsChatIdIndexName}`,
+    )
+  })
+
   test('gives the Telegram session API only its two DynamoDB tables', () => {
     expect(serverlessConfig).toContain('telegram-admin-api:')
     expect(serverlessConfig).toContain(

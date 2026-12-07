@@ -77,7 +77,6 @@ describe('codeExecutionTool', () => {
             reasoningEffort: 'low',
             safetyIdentifier: common.getMessageSafetyIdentifier(TEST_MESSAGE),
             store: false,
-            passThroughUnsupportedFiles: true,
           },
         },
       }),

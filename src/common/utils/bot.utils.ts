@@ -4,7 +4,7 @@
  */
 
 import { Bot } from 'grammy/web'
-import type { Message } from 'grammy/types'
+import type { BotFullInfo, Message } from 'grammy/types'
 
 import { logger } from '../logger'
 import { enqueueActivityWorker } from './sqs.utils'
@@ -21,12 +21,34 @@ const fetchWithDuplex = (input: any, init: any = {}) => {
   return fetch(input, init)
 }
 
+function getConfiguredBotInfo(token: string): BotFullInfo | undefined {
+  const value = process.env.TELEGRAM_BOT_INFO
+  if (!value) return undefined
+
+  try {
+    const info: BotFullInfo = JSON.parse(value)
+    if (
+      info?.is_bot === true &&
+      info.username &&
+      String(info.id) === token.split(':', 1)[0]
+    ) {
+      return info
+    }
+  } catch {
+    // Local or older deployments can still initialize through getMe.
+  }
+  logger.warn('telegram.bot_info_invalid')
+  return undefined
+}
+
 /**
  * Queue outgoing messages once for commands, the agent and scheduled sends.
  * The activity worker owns persistence; ingress queues incoming messages itself.
  */
 export const createBot = ({ saveHistory = true } = {}) => {
-  const bot = new Bot(process.env.TOKEN || '', {
+  const token = process.env.TOKEN || ''
+  const bot = new Bot(token, {
+    botInfo: getConfiguredBotInfo(token),
     client: {
       // biome-ignore lint/suspicious/noExplicitAny: Grammy fetch typing is incorrect
       fetch: fetchWithDuplex as any,

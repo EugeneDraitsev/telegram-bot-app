@@ -8,6 +8,7 @@ import type {
 } from 'aws-lambda'
 
 import {
+  chatConnectionsQuery,
   dynamoDeleteItem,
   dynamoQuery,
   dynamoUpdateItem,
@@ -34,9 +35,6 @@ type StatsBodyParseResult =
   | { kind: 'invalid_body' }
 
 const connectionsTableName = getRequiredEnv('WEBSOCKET_CONNECTIONS_TABLE_NAME')
-const connectionsChatIdIndexName = getRequiredEnv(
-  'WEBSOCKET_CONNECTIONS_CHAT_ID_INDEX_NAME',
-)
 const connectionTtlSeconds = 60 * 60 * 3
 const clients = new Map<string, ApiGatewayManagementApiClient>()
 
@@ -148,12 +146,9 @@ const removeConnection = (connectionId: string) =>
   })
 
 const getConnections = (chatId: string) =>
-  dynamoQuery({
-    TableName: connectionsTableName,
-    IndexName: connectionsChatIdIndexName,
-    KeyConditionExpression: 'chatId = :chatId',
-    ExpressionAttributeValues: { ':chatId': chatId },
-  }).then((result) => (result.Items ?? []) as ConnectionIndexRecord[])
+  dynamoQuery(chatConnectionsQuery(chatId)).then(
+    (result) => (result.Items ?? []) as ConnectionIndexRecord[],
+  )
 
 const subscribeConnectionToChat = (connectionId: string, chatId: string) =>
   dynamoUpdateItem({

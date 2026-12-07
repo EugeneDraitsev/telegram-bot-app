@@ -331,9 +331,10 @@ describe('buildInitialInput', () => {
     ])
   })
 
-  test('forwards audio bytes to the routing model as a file part', () => {
+  test('presents the voice transcript in the source message context', () => {
     const requestAudio = {
       buffer: Buffer.from('voice'),
+      transcript: 'hello there',
       mimeType: 'audio/ogg',
       mediaType: 'audio' as const,
       label: 'Current voice message',
@@ -352,15 +353,11 @@ describe('buildInitialInput', () => {
     )
 
     expect(input?.content).toContainEqual({
-      type: 'file',
-      data: requestAudio.buffer,
-      mediaType: 'audio/ogg',
+      type: 'text',
+      text: 'Voice transcript: "hello there"',
     })
     expect(input?.content).not.toContainEqual(
-      expect.objectContaining({
-        type: 'text',
-        text: expect.stringContaining('Binary audio'),
-      }),
+      expect.objectContaining({ type: 'file' }),
     )
   })
 })

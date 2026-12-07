@@ -70,14 +70,58 @@ describe('recordChatActivity', () => {
   const user = { id: 7, username: 'alice' } as User
   const chat = { id: -100, type: 'group', title: 'Test chat' } as Chat
 
+  const originalEnv = process.env
+  let probe: jest.SpiedFunction<typeof utils.dynamoQuery>
+
   beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      WEBSOCKET_CONNECTIONS_TABLE_NAME: 'connections',
+      WEBSOCKET_CONNECTIONS_CHAT_ID_INDEX_NAME: 'by-chat',
+    }
+    probe = jest
+      .spyOn(utils, 'dynamoQuery')
+      .mockResolvedValue({ $metadata: {}, Count: 0 })
     transactSpy.mockReset().mockResolvedValue({} as never)
     invokeLambdaSpy.mockReset().mockResolvedValue(undefined as never)
     process.env.WEBSOCKET_BROADCAST_FUNCTION_NAME = 'broadcast-fn'
   })
 
   afterEach(() => {
-    delete process.env.WEBSOCKET_BROADCAST_FUNCTION_NAME
+    probe.mockRestore()
+    process.env = originalEnv
+  })
+
+  test('skips empty broadcasts and sees a subscriber on the very next event', async () => {
+    await recordChatActivity({ userInfo: user, chat, messageId: 41 })
+    expect(probe).toHaveBeenCalledWith(
+      {
+        TableName: 'connections',
+        IndexName: 'by-chat',
+        KeyConditionExpression: 'chatId = :chatId',
+        ExpressionAttributeValues: { ':chatId': '-100' },
+        Select: 'COUNT',
+        Limit: 1,
+      },
+      expect.any(AbortSignal),
+    )
+    expect(invokeLambdaSpy).not.toHaveBeenCalled()
+    probe.mockResolvedValueOnce({ $metadata: {}, Count: 1 })
+    await recordChatActivity({ userInfo: user, chat, messageId: 42 })
+    expect(invokeLambdaSpy).toHaveBeenCalledWith({
+      name: 'broadcast-fn',
+      payload: { chatId: '-100' },
+      customEndpoint: true,
+      async: true,
+    })
+  })
+
+  test('lets the broadcast worker resolve subscribers if the probe fails', async () => {
+    probe.mockRejectedValueOnce(new Error('index unavailable'))
+    await expect(
+      recordChatActivity({ userInfo: user, chat, messageId: 42 }),
+    ).resolves.toEqual({ recorded: true })
+    expect(invokeLambdaSpy).toHaveBeenCalledTimes(1)
   })
 
   test('counts the message in the same transaction as its event insert', async () => {
@@ -120,6 +164,7 @@ describe('recordChatActivity', () => {
       recordChatActivity({ userInfo: user, chat, messageId: 42 }),
     ).resolves.toEqual({ recorded: false })
     expect(invokeLambdaSpy).not.toHaveBeenCalled()
+    expect(probe).not.toHaveBeenCalled()
   })
 
   test('rethrows a transaction cancelled for any other reason', async () => {
