@@ -4,9 +4,9 @@ import type { AiModelConfig } from './ai-model.utils'
 import { getAiSdkGoogleProvider } from './ai-sdk.utils'
 
 /** Shared by agent images and the currency background. */
-export const GEMINI_FLASH_LITE_IMAGE_MODEL = {
+export const NANO_BANANA_IMAGE_MODEL = {
   provider: 'google',
-  model: 'gemini-3.1-flash-lite-image',
+  model: 'gemini-nano-banana-3',
 } as const satisfies AiModelConfig
 
 export type GeminiImageAspectRatio =
@@ -31,7 +31,7 @@ export async function generateGeminiImage(
   prompt: string,
   inputImages?: Buffer[],
   {
-    model = GEMINI_FLASH_LITE_IMAGE_MODEL.model,
+    model = NANO_BANANA_IMAGE_MODEL.model,
     aspectRatio,
     timeoutMs = 60_000,
   }: GenerateGeminiImageOptions = {},
