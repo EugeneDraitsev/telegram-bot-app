@@ -4,11 +4,11 @@ import {
   buildImageGenerationPrompt,
   clamp,
   formatAiModelConfig,
-  GEMINI_FLASH_LITE_IMAGE_MODEL,
   generateGeminiImage,
   getAiSdkOpenAiImageModel,
   getErrorMessage,
   logger,
+  NANO_BANANA_IMAGE_MODEL,
 } from '@tg-bot/common'
 import { trackToolModelCall } from '../tools/context'
 
@@ -22,16 +22,11 @@ const SUNBURST = {
   model: 'gpt-image-2.6-sunburst',
   quality: 'medium',
 } as const
-const NANO_BANANA = {
-  provider: 'google',
-  model: 'gemini-nano-banana-3',
-} as const
 
 type ImageModel =
   | typeof FLARE
   | typeof SUNBURST
-  | typeof NANO_BANANA
-  | typeof GEMINI_FLASH_LITE_IMAGE_MODEL
+  | typeof NANO_BANANA_IMAGE_MODEL
 
 const IMAGE_ATTEMPT_TIMEOUT_MS = 55_000
 export const IMAGE_TOOL_TIMEOUT_MS = IMAGE_ATTEMPT_TIMEOUT_MS * 2 + 10_000
@@ -47,9 +42,9 @@ function getImageModels(commandName?: string): [ImageModel, ImageModel?] {
     case 'de':
       return [SUNBURST]
     case 'ge':
-      return [NANO_BANANA]
+      return [NANO_BANANA_IMAGE_MODEL]
     default:
-      return [GEMINI_FLASH_LITE_IMAGE_MODEL, FLARE]
+      return [NANO_BANANA_IMAGE_MODEL, FLARE]
   }
 }
 

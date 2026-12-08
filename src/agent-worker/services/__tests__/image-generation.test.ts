@@ -69,7 +69,7 @@ describe('agent image generation', () => {
   afterEach(() => jest.restoreAllMocks())
 
   test.each([undefined, 'q', 'custom'])(
-    'uses Gemini Lite for ordinary requests (%s)',
+    'uses Nano Banana 3 for ordinary requests (%s)',
     async (command) => {
       expect(await run(command)).toEqual(png)
       expect(fetchMock).not.toHaveBeenCalled()
@@ -77,13 +77,13 @@ describe('agent image generation', () => {
         expect.stringContaining('draw a fox'),
         undefined,
         {
-          model: common.GEMINI_FLASH_LITE_IMAGE_MODEL.model,
+          model: 'gemini-nano-banana-3',
           timeoutMs: 55_000,
         },
       )
       expect(common.logger.info).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: 'google/gemini-3.1-flash-lite-image',
+          model: 'google/gemini-nano-banana-3',
         }),
         'tool.model_call',
       )
@@ -161,7 +161,7 @@ describe('agent image generation', () => {
         expect.stringContaining('draw a fox'),
         [png],
         {
-          model: common.GEMINI_FLASH_LITE_IMAGE_MODEL.model,
+          model: 'gemini-nano-banana-3',
           timeoutMs: 55_000,
         },
       )
@@ -173,7 +173,7 @@ describe('agent image generation', () => {
       expect(common.logger.info).toHaveBeenCalledWith(
         expect.objectContaining({
           model: 'openai/gpt-image-2.6-flare',
-          fallbackFrom: 'google/gemini-3.1-flash-lite-image',
+          fallbackFrom: 'google/gemini-nano-banana-3',
         }),
         'tool.model_call',
       )

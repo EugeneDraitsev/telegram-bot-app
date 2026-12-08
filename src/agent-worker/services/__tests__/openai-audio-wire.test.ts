@@ -12,6 +12,7 @@ test('sends Telegram voice as an OGG upload to the transcription endpoint', asyn
     async (url: RequestInfo | URL, init?: RequestInit) => {
       expect(String(url).endsWith('/audio/transcriptions')).toBe(true)
       const form = await new Request(url, init).formData()
+      expect(form.get('model')).toBe('gpt-transcribe')
       const file = form.get('file') as File
       expect(file.name).toBe('audio.ogg')
       expect(file.type).toBe('audio/ogg')

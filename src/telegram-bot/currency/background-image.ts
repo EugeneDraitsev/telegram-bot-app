@@ -1,8 +1,8 @@
 import {
-  GEMINI_FLASH_LITE_IMAGE_MODEL,
   generateGeminiImage,
   getErrorMessage,
   logger,
+  NANO_BANANA_IMAGE_MODEL,
 } from '@tg-bot/common'
 import {
   buildCurrencyBackgroundImagePrompt,
@@ -41,7 +41,7 @@ export async function getCurrencyBackgroundImage(): Promise<CurrencyBackground> 
         }
       }
 
-      lastError = `${GEMINI_FLASH_LITE_IMAGE_MODEL.model} returned no image`
+      lastError = `${NANO_BANANA_IMAGE_MODEL.model} returned no image`
       logger.warn(
         { attempt, maxRetries: MAX_IMAGE_RETRIES },
         'currency.background_no_image',
@@ -58,8 +58,7 @@ export async function getCurrencyBackgroundImage(): Promise<CurrencyBackground> 
   return {
     news,
     prompt,
-    error:
-      lastError ?? `${GEMINI_FLASH_LITE_IMAGE_MODEL.model} returned no image`,
+    error: lastError ?? `${NANO_BANANA_IMAGE_MODEL.model} returned no image`,
   }
 }
 

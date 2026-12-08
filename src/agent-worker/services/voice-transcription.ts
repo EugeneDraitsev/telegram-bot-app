@@ -3,7 +3,7 @@ import { transcribe } from 'ai'
 import { getAiSdkOpenAiProvider, logger } from '@tg-bot/common'
 import { trackToolModelCall } from '../tools/context'
 
-const MODEL = 'gpt-4o-mini-transcribe'
+const MODEL = 'gpt-transcribe'
 const TIMEOUT_MS = 30_000
 
 export async function transcribeVoice(
