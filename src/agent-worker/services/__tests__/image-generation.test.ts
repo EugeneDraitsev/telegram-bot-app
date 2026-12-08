@@ -104,18 +104,18 @@ describe('agent image generation', () => {
     },
   )
 
-  test('uses Nano Banana 2.1 directly for /ge', async () => {
+  test('uses Nano Banana 3 directly for /ge', async () => {
     expect(await run('ge')).toEqual(png)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(common.generateGeminiImage).toHaveBeenCalledTimes(1)
     expect(common.generateGeminiImage).toHaveBeenCalledWith(
       expect.stringContaining('draw a fox'),
       undefined,
-      { model: 'gemini-nano-banana-2.1', timeoutMs: 110_000 },
+      { model: 'gemini-nano-banana-3', timeoutMs: 110_000 },
     )
     expect(common.logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: 'google/gemini-nano-banana-2.1',
+        model: 'google/gemini-nano-banana-3',
         command: 'ge',
       }),
       'tool.model_call',

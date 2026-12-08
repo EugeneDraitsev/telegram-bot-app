@@ -28,7 +28,7 @@ describe('getMetricsDashboardSvg', () => {
     const models = [
       ...Array.from({ length: 10 }, (_, index) => `openai/test-model-${index}`),
       'google/gemini-3.1-flash-lite-image',
-      'google/gemini-nano-banana-2.1',
+      'google/gemini-nano-banana-3',
       'openai/gpt-image-2.6-sunburst',
     ]
     const report = buildMetricsReport(

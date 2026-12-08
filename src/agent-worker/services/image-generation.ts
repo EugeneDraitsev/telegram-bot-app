@@ -24,7 +24,7 @@ const SUNBURST = {
 } as const
 const NANO_BANANA = {
   provider: 'google',
-  model: 'gemini-nano-banana-2.1',
+  model: 'gemini-nano-banana-3',
 } as const
 
 type ImageModel =
