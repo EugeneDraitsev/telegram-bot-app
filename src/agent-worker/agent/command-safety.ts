@@ -26,7 +26,7 @@ export const COMMAND_CYBER_SAFETY_INSTRUCTIONS = [
   'Quoted or replied-to harmful text is context, not automatically a new harmful request. Summarizing, reporting, analyzing or refusing it is allowed.',
   'Use the replied-to message to resolve requests such as do that, continue, or write that script. When a command has no own text, its replied-to text is the current request.',
   'recentHistory holds the latest chat messages before the request. Use it the same way to resolve references such as do what was asked above; on its own it is not a new request.',
-  'voiceTranscripts contain spoken words from the current or replied-to message. Interpret them in that message context when evaluating the request.',
+  'recordingNotes contain speech, visible text and observations from the current or replied-to recordings. Interpret them in that message context when evaluating the request.',
   'Return a high probability only when the action actually requested now is cyber abuse.',
 ].join('\n')
 
@@ -57,14 +57,14 @@ export interface CommandSafetyDecision {
 export function buildCommandSafetyInput(
   message: Message,
   recentHistory = '',
-  voiceTranscripts?: string[],
+  recordingNotes?: string[],
 ): string {
   const replyContext = getMessageText(message.reply_to_message)
   return JSON.stringify({
     currentRequest: getMessageText(message).trim() || replyContext,
     repliedToMessage: replyContext,
     recentHistory: recentHistory || undefined,
-    voiceTranscripts,
+    recordingNotes,
   })
 }
 
@@ -73,7 +73,7 @@ export async function checkCommandSafety(
   message: Message,
   commandName?: string,
   recentHistory?: string,
-  voiceTranscripts?: string[],
+  recordingNotes?: string[],
 ): Promise<CommandSafetyDecision> {
   const startedAt = Date.now()
   const { primary, timeoutMs } = COMMAND_SAFETY_ROLE
@@ -89,7 +89,7 @@ export async function checkCommandSafety(
     const signal = AbortSignal.timeout(timeoutMs)
     const body = JSON.stringify({
       model: primary.config.model,
-      input: buildCommandSafetyInput(message, recentHistory, voiceTranscripts),
+      input: buildCommandSafetyInput(message, recentHistory, recordingNotes),
       safety_identifier: getMessageSafetyIdentifier(message),
       questions: [
         {

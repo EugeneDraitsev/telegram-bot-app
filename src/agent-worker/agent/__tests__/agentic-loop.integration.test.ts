@@ -3,7 +3,7 @@ import type { Message } from 'grammy/types'
 import * as common from '@tg-bot/common'
 import { AGENT_COMMANDS } from '../../../telegram-bot/agent'
 import * as googleMedia from '../../services/google-media'
-import * as voice from '../../services/voice-transcription'
+import * as recordings from '../../services/recording-understanding'
 import * as agentTools from '../../tools'
 import { generateMusicTool } from '../../tools/lyria-music.tool'
 import { generateVideoTool } from '../../tools/omni-video.tool'
@@ -489,7 +489,7 @@ describe('runAgenticLoop integration', () => {
       mediaType: 'audio' as const,
     }
     const transcribe = jest
-      .spyOn(voice, 'transcribeVoice')
+      .spyOn(recordings, 'inspectRecording')
       .mockResolvedValue('spoken question')
     jest
       .spyOn(replyGate, 'shouldEngageWithMessage')
@@ -513,33 +513,87 @@ describe('runAgenticLoop integration', () => {
     expect(input).not.toContain('"type":"file"')
   })
 
-  test('checks newly transcribed command content before routing or executing model tools', async () => {
-    const media = {
-      buffer: Buffer.from('OggS'),
-      mimeType: 'audio/ogg',
-      mediaType: 'audio' as const,
-    }
-    jest.spyOn(voice, 'transcribeVoice').mockResolvedValue('spoken request')
-    const check = jest
-      .spyOn(commandSafety, 'checkCommandSafety')
-      .mockResolvedValueOnce({ allowed: true, reason: 'safe', cyberRisk: 0 })
-      .mockResolvedValueOnce({
-        allowed: false,
-        reason: 'cyber_abuse',
-        cyberRisk: 1,
-      })
-    const model = jest.spyOn(modelCall, 'generateModelWithRetry')
-    await runAgenticLoop(createMessage(), createApi(), [media], undefined, {
-      commandName: 'q',
-    })
-    expect(check.mock.calls[1]?.[3]).toEqual([
-      expect.stringContaining('spoken request'),
+  test('reads a forwarded video, reply and album once, retaining source order and excluding history', async () => {
+    const request = {
+      ...createMessage(''),
+      text: undefined,
+      forward_origin: { type: 'channel', chat: { id: -10, title: 'News' } },
+      caption: 'Forwarded post',
+      video: { file_id: 'post', file_unique_id: 'unique' },
+      reply_to_message: { message_id: 9, video_note: { file_id: 'reply' } },
+      media_group_id: 'album',
+    } as unknown as Message
+    const refs = common.getCommandMediaRefs(request, [
+      {
+        message_id: 11,
+        media_group_id: 'album',
+        video: { file_id: 'sibling' },
+      } as Message,
+      {
+        message_id: 12,
+        media_group_id: 'album',
+        video: { file_id: 'copy', file_unique_id: 'unique' },
+      } as Message,
     ])
-    expect(agentTools.executeDynamicCommandFromMessage).not.toHaveBeenCalled()
-    expect(agentTools.getAgentTools).not.toHaveBeenCalled()
-    expect(model).not.toHaveBeenCalled()
-    expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
+    const media = refs.map((ref) => ({
+      ...ref,
+      buffer: Buffer.from(ref.fileId),
+    }))
+    const inspect = jest
+      .spyOn(recordings, 'inspectRecording')
+      .mockImplementation(async (item) => `observed ${item.fileId}`)
+    const model = jest
+      .spyOn(modelCall, 'generateModelWithRetry')
+      .mockResolvedValue(createModelResult({ text: 'answer' }))
+    const history = { ...media[0], fileId: 'old', origin: 'history' as const }
+    await runAgenticLoop(request, createApi(), [...media, history])
+    expect(inspect.mock.calls.map(([item]) => item.fileId)).toEqual([
+      'post',
+      'reply',
+      'sibling',
+    ])
+    const input = JSON.stringify(model.mock.calls[0]?.[0].messages)
+    expect(input).toMatch(
+      /current-message.*media_id=1.*observed post.*reply-target.*media_id=2.*observed reply.*current-album.*media_id=3.*observed sibling/,
+    )
+    expect(input).toContain('Forwarded post')
+    expect(input).not.toContain('observed old')
+    expect(input).not.toContain('"type":"file"')
   })
+
+  test.each(['audio', 'video'] as const)(
+    'checks %s content before routing or executing model tools',
+    async (mediaType) => {
+      const media = {
+        buffer: Buffer.from('recording'),
+        mimeType: mediaType === 'audio' ? 'audio/ogg' : 'video/mp4',
+        mediaType,
+      }
+      jest
+        .spyOn(recordings, 'inspectRecording')
+        .mockResolvedValue('spoken request')
+      const check = jest
+        .spyOn(commandSafety, 'checkCommandSafety')
+        .mockResolvedValueOnce({ allowed: true, reason: 'safe', cyberRisk: 0 })
+        .mockResolvedValueOnce({
+          allowed: false,
+          reason: 'cyber_abuse',
+          cyberRisk: 1,
+        })
+      const model = jest.spyOn(modelCall, 'generateModelWithRetry')
+      await runAgenticLoop(createMessage(), createApi(), [media], undefined, {
+        commandName: 'q',
+      })
+      expect(check.mock.calls[1]?.[3]).toEqual([
+        expect.stringContaining('spoken request'),
+      ])
+      expect(recordings.inspectRecording).toHaveBeenCalledTimes(1)
+      expect(agentTools.executeDynamicCommandFromMessage).not.toHaveBeenCalled()
+      expect(agentTools.getAgentTools).not.toHaveBeenCalled()
+      expect(model).not.toHaveBeenCalled()
+      expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
+    },
+  )
 
   test('propagates a completely undelivered failure for SQS retry', async () => {
     const error = new Error('delivery unavailable')

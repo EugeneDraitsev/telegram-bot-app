@@ -12,6 +12,7 @@ import {
   getMessageSafetyIdentifier,
   getMessageText,
   getMetricStatusFromError,
+  getRecordingRefs,
   isReplyToAnotherBot,
   isReplyToOurBot,
   logger,
@@ -258,12 +259,20 @@ export async function shouldEngageWithMessage(params: {
     return false
   }
 
+  // Sending a recording directly to the bot is an implicit request. Keep
+  // the normal address and safety checks for group chatter and typed requests.
+  const privateMedia = message.chat?.type === 'private' && hasMedia
+  const directRecording = privateMedia && getRecordingRefs(message).length > 0
+  if (directRecording && (message.forward_origin || !textContent.trim())) {
+    return true
+  }
+
   const isReplyToOur = isReplyToOurBot(message, botInfo?.id)
   const isReplyToAnother = isReplyToAnotherBot(message, botInfo?.id)
   const hasOurMention = mentionsOurBot(textContent, botInfo?.username)
   const mentionsOther = mentionsAnotherAccount(textContent, botInfo?.username)
 
-  const instructions = buildReplyGatePrompt({
+  let instructions = buildReplyGatePrompt({
     isReplyToOur,
     isReplyToAnother,
     hasOurMention,
@@ -273,6 +282,15 @@ export async function shouldEngageWithMessage(params: {
     replyTargetText: getMessageText(message.reply_to_message),
     memoryBlock,
   })
+  if (
+    directRecording ||
+    (privateMedia &&
+      message.reply_to_message &&
+      getRecordingRefs(message.reply_to_message).length)
+  ) {
+    instructions +=
+      '\nThis is a private chat with a recording. Treat questions and requests about it as addressed to THIS bot without a mention.'
+  }
   const prompt = buildReplyGateInput(message, textContent)
 
   try {

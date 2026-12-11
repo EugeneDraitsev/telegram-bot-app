@@ -49,11 +49,13 @@ function createBotStub() {
   const handlers = new Map<string, BotHandler[]>()
   const bot = {
     command: jest.fn((_command: string | string[], _handler: unknown) => bot),
-    on: jest.fn((event: string, handler: unknown) => {
-      handlers.set(event, [
-        ...(handlers.get(event) ?? []),
-        handler as BotHandler,
-      ])
+    on: jest.fn((events: string | string[], handler: unknown) => {
+      for (const event of [events].flat()) {
+        handlers.set(event, [
+          ...(handlers.get(event) ?? []),
+          handler as BotHandler,
+        ])
+      }
       return bot
     }),
   } as unknown as Bot
@@ -397,6 +399,50 @@ describe('setupAllCommands', () => {
 
     expect(invokeSpy).toHaveBeenCalledWith(expect.objectContaining({ message }))
     expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  test('routes channel video posts through normal gating or a stripped agent command', async () => {
+    const enqueue = jest
+      .spyOn(common, 'enqueueAgentWorker')
+      .mockResolvedValue(
+        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+      )
+    const { bot, getHandler } = createBotStub()
+    setupAllCommands(bot, true)
+    const chat = { id: -100, type: 'channel' }
+    const video = { file_id: 'clip' }
+    const post = { chat, video, caption: 'бот, что тут?' }
+    const dispatch = (channelPost: unknown) =>
+      getHandler('channel_post')?.(
+        { chat, channelPost, me: { username: 'OurBot' } } as unknown as Context,
+        jest.fn().mockResolvedValue(undefined) as NextFunction,
+      )
+    await dispatch(post)
+    expect(enqueue).toHaveBeenCalledWith({ message: post })
+    await dispatch({
+      chat,
+      video,
+      caption: '/q explain',
+      caption_entities: [{ type: 'bot_command', offset: 0, length: 2 }],
+    })
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commandName: 'q',
+        bypassReplyGate: true,
+        message: expect.objectContaining({ video, caption: 'explain' }),
+      }),
+    )
+    await dispatch({ chat, video, media_group_id: 'siblings' })
+    await dispatch({ chat, text: 'unrelated post' })
+    await dispatch({
+      chat,
+      video,
+      caption: '/q@OtherBot test',
+      caption_entities: [{ type: 'bot_command', offset: 0, length: 11 }],
+    })
+    jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(false)
+    await dispatch(post)
+    expect(enqueue).toHaveBeenCalledTimes(2)
   })
 
   test('message middleware skips captionless album siblings', async () => {

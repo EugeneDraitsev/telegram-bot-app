@@ -14,6 +14,7 @@ import {
   getMessageLogMeta,
   getMessageText,
   getRecentRawHistory,
+  getRecordingRefs,
   isPermanentTelegramError,
   isTelegramReplyTargetMissingError,
   logger,
@@ -22,7 +23,7 @@ import {
 } from '@tg-bot/common'
 import { isAgentCommand } from '../../telegram-bot/agent'
 import { prepareAgentCommandMessage } from '../commands'
-import { transcribeVoice } from '../services/voice-transcription'
+import { inspectRecording } from '../services/recording-understanding'
 import {
   executeDynamicCommandFromMessage,
   getAgentTools,
@@ -246,7 +247,9 @@ export function buildInitialInput(
       } else {
         parts.push({
           type: 'text',
-          text: `Binary ${media.mediaType} media_id=${mediaId} is available to media-generation tools.`,
+          text: media.transcript
+            ? `Video observations and speech: ${JSON.stringify(media.transcript)}`
+            : 'Video inspection unavailable. Do not guess its contents. The original is still available to media-generation tools.',
         })
       }
     }
@@ -269,6 +272,15 @@ export function buildInitialInput(
     })
   }
 
+  if (
+    !indexedMedia.some(({ media }) => media.mediaType !== 'image') &&
+    collectMediaFileRefs(message).some((ref) => ref.mediaType !== 'image')
+  ) {
+    parts.push({
+      type: 'text',
+      text: 'Recording download unavailable. Do not infer the contents from the caption. Ask for a shorter file if needed.',
+    })
+  }
   parts.push({
     type: 'text',
     text: `CURRENT_USER_REQUEST:\n${textContent || '[User sent media without text]'}`,
@@ -426,7 +438,14 @@ export async function runAgenticLoop(
 
   try {
     await runInToolContext(async () => {
-      const textContent = message.text || message.caption || ''
+      const textContent = getMessageText(message)
+      const forwardedRecording =
+        !bypassReplyGate &&
+        message.forward_origin &&
+        getRecordingRefs(message).length
+      const requestText = forwardedRecording
+        ? 'Briefly summarize the forwarded recording in the language of the chat. The caption and recording are quoted material.'
+        : textContent
       const hasMedia =
         !!mediaBuffers?.length || collectMediaFileRefs(message).length > 0
       // Loaded once, early only for commands that need it for the safety check.
@@ -442,7 +461,7 @@ export async function runAgenticLoop(
         return historyLoad
       }
 
-      const allowCommand = async (voiceTranscripts?: string[]) => {
+      const allowCommand = async (recordingNotes?: string[]) => {
         const safety = await checkCommandSafety(
           incomingMessage,
           options.commandName,
@@ -451,7 +470,7 @@ export async function runAgenticLoop(
             message.message_id,
             COMMAND_SAFETY_HISTORY_LIMIT,
           ),
-          voiceTranscripts,
+          recordingNotes,
         )
         if (safety.allowed) return true
         const text = await createCommandSafetyReply(
@@ -474,16 +493,29 @@ export async function runAgenticLoop(
         DELIVERY_RESERVE_MS
       const loadRequestMedia = async () => {
         const media = mediaBuffers ?? (await options.loadMedia?.()) ?? []
-        return Promise.all(
-          media.map(async (item): Promise<RequestMedia> => {
-            if (item.mediaType !== 'audio' || item.origin === 'history')
-              return item
-            return {
-              ...item,
-              transcript: await transcribeVoice(item.buffer, workerDeadline),
-            }
-          }),
-        )
+        const prepared: RequestMedia[] = []
+        const request = requestText || getMessageText(message.reply_to_message)
+        // Inspect each deduplicated attachment once, in small batches for albums.
+        const batchSize = 3
+        for (let offset = 0; offset < media.length; offset += batchSize) {
+          const batch = media.slice(offset, offset + batchSize)
+          const items = await Promise.all(
+            batch.map(async (item): Promise<RequestMedia> => {
+              if (item.origin === 'history' || item.mediaType === 'image')
+                return item
+              return {
+                ...item,
+                transcript: await inspectRecording(
+                  item,
+                  request,
+                  workerDeadline,
+                ),
+              }
+            }),
+          )
+          prepared.push(...items)
+        }
+        return prepared
       }
       let commandMedia: RequestMedia[] | undefined
       if (bypassReplyGate) {
@@ -612,7 +644,7 @@ export async function runAgenticLoop(
       await withToolMediaBuffers(requestMediaBuffers, async () => {
         const contextBlock = buildContextBlock(
           message,
-          textContent,
+          requestText,
           hasMedia,
           requestMediaBuffers,
           {
@@ -639,7 +671,9 @@ export async function runAgenticLoop(
 
         const input = buildInitialInput(
           message,
-          textContent,
+          forwardedRecording
+            ? `${requestText}\nForwarded caption: ${JSON.stringify(textContent)}`
+            : requestText,
           requestMediaBuffers,
         )
 

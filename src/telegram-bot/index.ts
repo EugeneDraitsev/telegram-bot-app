@@ -11,7 +11,7 @@ import {
   respondToWebhookDispatch,
   waitForIngressDispatch,
 } from './ingress-dispatch'
-import { setupAllCommands } from './setup-commands'
+import { getIncomingMessage, setupAllCommands } from './setup-commands'
 import { hasValidTelegramWebhookSecret } from './webhook-auth'
 
 const bot = createBot({ saveHistory: false })
@@ -31,7 +31,7 @@ async function forwardActivity(message: Message, botUsername?: string) {
 
 bot.use(async (ctx, next) => {
   const { chat } = ctx
-  const message = ctx.message as Message | undefined
+  const message = getIncomingMessage(ctx)
   if (!chat || !message) {
     await next()
     return
