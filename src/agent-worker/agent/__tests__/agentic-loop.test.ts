@@ -19,16 +19,18 @@ import {
 } from '../tool-loop'
 
 describe('resolveAgentChatRole', () => {
-  test('runs the chat model on Claude Fable 5.2 at medium effort with Astra low as fallback', () => {
+  test('uses GPT-6.3 Astra by default with Claude Fable 5.2 as fallback', () => {
+    expect(resolveAgentChatRole()).toBe(CHAT_ROLE)
+    expect(resolveAgentChatRole('q')).toBe(CHAT_ROLE)
     expect(CHAT_ROLE.primary).toEqual({
+      config: { provider: 'openai', model: 'gpt-6.3-astra' },
+      label: 'openai/gpt-6.3-astra',
+      reasoningEffort: 'low',
+    })
+    expect(CHAT_ROLE.fallback).toEqual({
       config: { provider: 'anthropic', model: 'claude-fable-5-2' },
       label: 'anthropic/claude-fable-5-2',
       reasoningEffort: 'medium',
-    })
-    expect(CHAT_ROLE.fallback).toEqual({
-      config: { provider: 'openai', model: 'gpt-6-astra' },
-      label: 'openai/gpt-6-astra',
-      reasoningEffort: 'low',
     })
   })
 
@@ -48,8 +50,6 @@ describe('resolveAgentChatRole', () => {
       getModelProviderOptions(role.fallback, { chatId: 123 }).openai
         ?.reasoningEffort,
     ).toBe('medium')
-    expect(resolveAgentChatRole('q')).toBe(CHAT_ROLE)
-    expect(resolveAgentChatRole()).toBe(CHAT_ROLE)
   })
 
   test('gives private chats a longer attempt, enough to write a widget', () => {

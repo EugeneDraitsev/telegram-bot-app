@@ -90,7 +90,7 @@ describe('model-call', () => {
     )
   })
 
-  test('falls back from Fable to Astra with each model provider options', async () => {
+  test('falls back from Astra to Fable with the correct provider options and metrics', async () => {
     const overloadedError = Object.assign(new Error('model overloaded'), {
       status: 503,
     })
@@ -122,7 +122,7 @@ describe('model-call', () => {
     expect(mockGenerateText).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        model: 'anthropic/claude-fable-5-2',
+        model: CHAT_ROLE.primary.label,
         providerOptions: getModelProviderOptions(CHAT_ROLE.primary, {
           chatId: 1305082,
         }),
@@ -130,12 +130,12 @@ describe('model-call', () => {
     )
     expect(mockGenerateText).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ model: 'anthropic/claude-fable-5-2' }),
+      expect.objectContaining({ model: CHAT_ROLE.primary.label }),
     )
     expect(mockGenerateText).toHaveBeenNthCalledWith(
       3,
       expect.objectContaining({
-        model: 'openai/gpt-6-astra',
+        model: CHAT_ROLE.fallback.label,
         providerOptions: getModelProviderOptions(CHAT_ROLE.fallback, {
           chatId: 1305082,
         }),
@@ -143,20 +143,20 @@ describe('model-call', () => {
     )
     expect(mockGenerateText).toHaveBeenNthCalledWith(
       4,
-      expect.objectContaining({ model: 'openai/gpt-6-astra' }),
+      expect.objectContaining({ model: CHAT_ROLE.fallback.label }),
     )
     expect(mockRecordMetric).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'routing',
-        model: 'anthropic/claude-fable-5-2',
+        model: CHAT_ROLE.primary.label,
         success: false,
       }),
     )
     expect(mockRecordMetric).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'routing',
-        model: 'openai/gpt-6-astra',
-        fallbackFrom: 'anthropic/claude-fable-5-2',
+        model: CHAT_ROLE.fallback.label,
+        fallbackFrom: CHAT_ROLE.primary.label,
         success: true,
       }),
     )
