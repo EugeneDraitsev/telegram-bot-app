@@ -40,33 +40,57 @@ describe('shouldEngageWithMessage', () => {
     ).toEqual(false)
   })
 
-  test('treats a private recording as addressed to the bot and still gates group forwards', async () => {
+  test('gates a private forward with a third-party bot caption like any other media', async () => {
     const message = {
       chat: { id: 123, type: 'private' },
       video: { file_id: 'clip' },
-      forward_origin: { type: 'channel' },
+      forward_origin: { type: 'user' },
+      caption: 'Рад был помочь! Ваш, @SaveAsBot',
     } as unknown as Message
-    const params = { message, hasMedia: true, textContent: 'News' }
-    await expect(shouldEngageWithMessage(params)).resolves.toBe(true)
-    await expect(
-      shouldEngageWithMessage({
-        message: { chat: message.chat, voice: { file_id: 'voice' } } as Message,
-        hasMedia: true,
-        textContent: '',
+    const params = {
+      message,
+      hasMedia: true,
+      textContent: message.caption ?? '',
+      botInfo: OUR_BOT,
+    }
+    await expect(shouldEngageWithMessage(params)).resolves.toBe(false)
+    expect(mockGenerateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringContaining('Forwarded: true'),
+        prompt: message.caption,
       }),
-    ).resolves.toBe(true)
-    expect(mockGenerateText).not.toHaveBeenCalled()
+    )
+    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
     await expect(
       shouldEngageWithMessage({
         ...params,
-        message: {
-          ...message,
-          chat: { id: -123, type: 'group', title: 'group' },
-        },
+        message: { chat: message.chat, reply_to_message: message } as Message,
+        textContent: 'бот, что она говорит?',
       }),
-    ).resolves.toBe(false)
-    expect(mockGenerateText).toHaveBeenCalledTimes(1)
+    ).resolves.toBe(true)
+    expect(mockGenerateText).toHaveBeenCalledTimes(2)
+    expect(mockGenerateText.mock.calls[1][0].system).toContain(
+      'Forwarded: false',
+    )
   })
+
+  test.each(['video', 'video_note', 'voice'])(
+    'does not auto-engage on captionless private %s',
+    async (kind) => {
+      await expect(
+        shouldEngageWithMessage({
+          message: {
+            chat: { id: 123, type: 'private' },
+            [kind]: { file_id: 'file' },
+          } as unknown as Message,
+          hasMedia: true,
+          textContent: '',
+          botInfo: OUR_BOT,
+        }),
+      ).resolves.toBe(false)
+      expect(mockGenerateText).toHaveBeenCalledTimes(1)
+    },
+  )
 
   test('lets the model ignore a mention of another account', async () => {
     const message = { text: '@otherbot can you help?' } as Message

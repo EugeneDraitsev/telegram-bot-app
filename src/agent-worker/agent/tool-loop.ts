@@ -1,4 +1,4 @@
-import type { ModelMessage, ToolSet, UserModelMessage } from 'ai'
+import type { ModelMessage, ToolSet } from 'ai'
 
 import type { MetricStatus } from '@tg-bot/common'
 import { cleanModelMessage, logger, recordMetric } from '@tg-bot/common'
@@ -7,7 +7,7 @@ import {
   getToolMetricAttribution,
   type RegisteredToolMedia,
   runWithToolCallContext,
-  takePendingModelInspectionImages,
+  takePendingModelInspectionMedia,
 } from '../tools'
 import type { AgentTool, AgentToolExecutionPolicy } from '../types'
 import { MAX_SERIAL_TOOL_CALLS_PER_ROUND, TOOL_CALL_TIMEOUT_MS } from './config'
@@ -233,46 +233,6 @@ function buildFunctionResponsePart(
   }
 }
 
-function buildModelInspectionMessage(
-  images: RegisteredToolMedia[],
-): ModelMessage | undefined {
-  if (!images.length) return undefined
-
-  const content: Exclude<UserModelMessage['content'], string> = [
-    {
-      type: 'text',
-      text: 'SELECTED_HISTORY_IMAGES: these images were explicitly loaded for the current request. Inspect only these selected images and keep each image tied to its media_id and source message_id.',
-    },
-  ]
-  for (const { media, mediaId } of images) {
-    content.push({
-      type: 'text',
-      text: [
-        `SELECTED_HISTORY_IMAGE media_id=${mediaId}`,
-        media.context?.messageId === undefined
-          ? undefined
-          : `message_id=${media.context.messageId}`,
-        `mime_type=${media.mimeType}`,
-        media.context?.text
-          ? `source_text=${JSON.stringify(media.context.text)}`
-          : undefined,
-        media.context?.author
-          ? `source_author=${JSON.stringify(media.context.author)}`
-          : undefined,
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    })
-    content.push({
-      type: 'image',
-      image: media.buffer,
-      mediaType: media.mimeType,
-    })
-  }
-
-  return { role: 'user', content }
-}
-
 export async function runToolLoop(
   input: ModelMessage[],
   systemInstruction: string,
@@ -280,9 +240,14 @@ export async function runToolLoop(
   toolByName: Map<string, AgentTool>,
   chatId: number,
   role: ChatRole,
+  prepareHistoryMedia: (
+    selected: RegisteredToolMedia[],
+  ) => Promise<ModelMessage | undefined>,
   /** Epoch ms by which every model and tool call must stop. */
   workerDeadline = Number.POSITIVE_INFINITY,
-): Promise<{ finalText: string; toolResults: ToolExecutionResult[] }> {
+): Promise<
+  { finalText: string; toolResults: ToolExecutionResult[] } | undefined
+> {
   let finalText = ''
   const toolResults: ToolExecutionResult[] = []
   const deadline = Date.now() + role.toolLoopBudgetMs
@@ -448,17 +413,18 @@ export async function runToolLoop(
     input.push({ role: 'tool', content: functionResponses })
     toolResultsUnread = true
 
-    const inspectionImages = takePendingModelInspectionImages()
-    const inspectionMessage = buildModelInspectionMessage(inspectionImages)
-    if (inspectionMessage) {
+    const selected = takePendingModelInspectionMedia()
+    if (selected.length) {
+      const inspectionMessage = await prepareHistoryMedia(selected)
+      if (!inspectionMessage) return
       input.push(inspectionMessage)
       logger.info(
         {
           chatId,
-          count: inspectionImages.length,
-          mediaIds: inspectionImages.map(({ mediaId }) => mediaId),
+          count: selected.length,
+          mediaIds: selected.map(({ mediaId }) => mediaId),
         },
-        'loop.selected_history_images_attached',
+        'loop.selected_history_media_attached',
       )
     }
   }

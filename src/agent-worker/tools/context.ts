@@ -13,7 +13,7 @@ import {
 } from '@tg-bot/common'
 import type { AgentResponse } from '../types'
 
-export const MAX_MODEL_INSPECTION_IMAGES = 4
+export const MAX_MODEL_INSPECTION_MEDIA = 4
 
 export interface RegisteredToolMedia {
   media: MediaBuffer
@@ -29,7 +29,7 @@ interface ToolContext {
   generatedMediaClaimed: boolean
   historyMessages: Message[]
   mediaBuffers?: MediaBuffer[]
-  pendingModelInspectionImages: RegisteredToolMedia[]
+  pendingModelInspectionMedia: RegisteredToolMedia[]
   inspectedModelMediaIds: Set<number>
   responses: AgentResponse[]
 }
@@ -96,28 +96,27 @@ export function registerToolMediaBuffers(
   })
 }
 
-export function queueModelInspectionImages(
+export function queueModelInspectionMedia(
   registeredMedia: RegisteredToolMedia[],
 ): Set<number> {
   const context = requireToolContext()
   const limitReachedMediaIds = new Set<number>()
   for (const item of registeredMedia) {
-    if (item.media.mediaType !== 'image') continue
     if (item.media.origin !== 'history') continue
     if (context.inspectedModelMediaIds.has(item.mediaId)) continue
-    if (context.inspectedModelMediaIds.size >= MAX_MODEL_INSPECTION_IMAGES) {
+    if (context.inspectedModelMediaIds.size >= MAX_MODEL_INSPECTION_MEDIA) {
       limitReachedMediaIds.add(item.mediaId)
       continue
     }
 
     context.inspectedModelMediaIds.add(item.mediaId)
-    context.pendingModelInspectionImages.push(item)
+    context.pendingModelInspectionMedia.push(item)
   }
   return limitReachedMediaIds
 }
 
-export function takePendingModelInspectionImages(): RegisteredToolMedia[] {
-  return requireToolContext().pendingModelInspectionImages.splice(0)
+export function takePendingModelInspectionMedia(): RegisteredToolMedia[] {
+  return requireToolContext().pendingModelInspectionMedia.splice(0)
 }
 
 export function setToolHistoryMessages(messages: Message[]): void {
@@ -221,7 +220,7 @@ export async function runWithToolContext<T>(
       generatedMediaClaimed: false,
       historyMessages: [],
       mediaBuffers,
-      pendingModelInspectionImages: [],
+      pendingModelInspectionMedia: [],
       inspectedModelMediaIds: new Set<number>(),
       responses: [],
     },

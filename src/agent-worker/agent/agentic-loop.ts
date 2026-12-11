@@ -14,7 +14,6 @@ import {
   getMessageLogMeta,
   getMessageText,
   getRecentRawHistory,
-  getRecordingRefs,
   isPermanentTelegramError,
   isTelegramReplyTargetMissingError,
   logger,
@@ -191,22 +190,13 @@ function formatMessageContext(
     .join('\n')
 }
 
-export function buildInitialInput(
-  message: Message,
-  textContent: string,
-  mediaBuffers: RequestMedia[] | undefined,
-): ModelMessage[] {
+function buildMediaParts(
+  indexedMedia: Array<{ media: RequestMedia; mediaId: number }>,
+): UserContentPart[] {
   const parts: UserContentPart[] = []
-  const indexedMedia = (mediaBuffers ?? [])
-    .map((media, index) => ({
-      media,
-      mediaId: index + 1,
-      index,
-    }))
-    .filter(({ media }) => media.origin !== 'history')
   const mediaGroups = new Map<string, typeof indexedMedia>()
   for (const item of indexedMedia) {
-    const key = getMediaGroupKey(item.media, item.index)
+    const key = getMediaGroupKey(item.media, item.mediaId)
     mediaGroups.set(key, [...(mediaGroups.get(key) ?? []), item])
   }
 
@@ -255,6 +245,18 @@ export function buildInitialInput(
     }
   }
 
+  return parts
+}
+
+export function buildInitialInput(
+  message: Message,
+  textContent: string,
+  mediaBuffers: RequestMedia[] | undefined,
+): ModelMessage[] {
+  const indexedMedia = (mediaBuffers ?? [])
+    .map((media, index) => ({ media, mediaId: index + 1 }))
+    .filter(({ media }) => media.origin !== 'history')
+  const parts = buildMediaParts(indexedMedia)
   const hasReplyMedia = indexedMedia.some(
     ({ media }) => media.context?.relation === 'reply-target',
   )
@@ -439,13 +441,6 @@ export async function runAgenticLoop(
   try {
     await runInToolContext(async () => {
       const textContent = getMessageText(message)
-      const forwardedRecording =
-        !bypassReplyGate &&
-        message.forward_origin &&
-        getRecordingRefs(message).length
-      const requestText = forwardedRecording
-        ? 'Briefly summarize the forwarded recording in the language of the chat. The caption and recording are quoted material.'
-        : textContent
       const hasMedia =
         !!mediaBuffers?.length || collectMediaFileRefs(message).length > 0
       // Loaded once, early only for commands that need it for the safety check.
@@ -491,17 +486,22 @@ export async function runAgenticLoop(
       const workerDeadline =
         (options.invocationDeadline ?? Number.POSITIVE_INFINITY) -
         DELIVERY_RESERVE_MS
-      const loadRequestMedia = async () => {
-        const media = mediaBuffers ?? (await options.loadMedia?.()) ?? []
+      const prepareMedia = async (
+        media: MediaBuffer[],
+        selectedHistory = false,
+      ) => {
         const prepared: RequestMedia[] = []
-        const request = requestText || getMessageText(message.reply_to_message)
+        const request = textContent || getMessageText(message.reply_to_message)
         // Inspect each deduplicated attachment once, in small batches for albums.
         const batchSize = 3
         for (let offset = 0; offset < media.length; offset += batchSize) {
           const batch = media.slice(offset, offset + batchSize)
           const items = await Promise.all(
             batch.map(async (item): Promise<RequestMedia> => {
-              if (item.origin === 'history' || item.mediaType === 'image')
+              if (
+                item.mediaType === 'image' ||
+                (item.origin === 'history' && !selectedHistory)
+              )
                 return item
               return {
                 ...item,
@@ -517,18 +517,24 @@ export async function runAgenticLoop(
         }
         return prepared
       }
-      let commandMedia: RequestMedia[] | undefined
-      if (bypassReplyGate) {
-        if (!(await allowCommand())) return
-        commandMedia = await loadRequestMedia()
-        const transcripts = commandMedia.flatMap((media) =>
+      const loadRequestMedia = async () =>
+        prepareMedia(mediaBuffers ?? (await options.loadMedia?.()) ?? [])
+      const allowRecordings = async (items: RequestMedia[]) => {
+        if (!bypassReplyGate) return true
+        const transcripts = items.flatMap((media) =>
           media.transcript
             ? [
                 `${formatMessageContext(media.context, media)}\n${media.transcript}`,
               ]
             : [],
         )
-        if (transcripts.length && !(await allowCommand(transcripts))) return
+        return !transcripts.length || allowCommand(transcripts)
+      }
+      let commandMedia: RequestMedia[] | undefined
+      if (bypassReplyGate) {
+        if (!(await allowCommand())) return
+        commandMedia = await loadRequestMedia()
+        if (!(await allowRecordings(commandMedia))) return
       }
 
       const handledByDynamicCommand = await runDynamicCommand({
@@ -644,7 +650,7 @@ export async function runAgenticLoop(
       await withToolMediaBuffers(requestMediaBuffers, async () => {
         const contextBlock = buildContextBlock(
           message,
-          requestText,
+          textContent,
           hasMedia,
           requestMediaBuffers,
           {
@@ -671,21 +677,35 @@ export async function runAgenticLoop(
 
         const input = buildInitialInput(
           message,
-          forwardedRecording
-            ? `${requestText}\nForwarded caption: ${JSON.stringify(textContent)}`
-            : requestText,
+          textContent,
           requestMediaBuffers,
         )
 
-        const { finalText, toolResults } = await runToolLoop(
+        const result = await runToolLoop(
           input,
           systemInstruction,
           tools,
           toolByName,
           chatId,
           chatRole,
+          async (selected) => {
+            const prepared = await prepareMedia(
+              selected.map(({ media }) => media),
+              true,
+            )
+            if (!(await allowRecordings(prepared))) return undefined
+            const content = buildMediaParts(
+              selected.map(({ mediaId }, index) => ({
+                mediaId,
+                media: prepared[index],
+              })),
+            )
+            return { role: 'user', content }
+          },
           workerDeadline,
         )
+        if (!result) return // A recording safety refusal was already delivered.
+        const { finalText, toolResults } = result
 
         // Collect any responses produced by tools (media, text drafts, etc.)
         const { textDrafts, mediaResponses } = splitResponses(

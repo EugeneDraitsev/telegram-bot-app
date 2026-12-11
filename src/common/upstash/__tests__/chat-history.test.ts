@@ -145,10 +145,10 @@ describe('formatHistoryForDisplay', () => {
     ])
 
     expect(history).toContain(
-      'look at this [media: photo, video; load_chat_media: images only]',
+      'look at this [media: photo, video; load_chat_media: images and videos only]',
     )
     expect(history).toContain(
-      '[media: document (application/pdf); load_chat_media: images only]',
+      '[media: document (application/pdf); load_chat_media: images and videos only]',
     )
     expect(history).toContain('message_id=1')
     expect(history).toContain('message_id=2')

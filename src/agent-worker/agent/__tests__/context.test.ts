@@ -53,7 +53,7 @@ describe('buildContextBlock', () => {
     )
     expect(contextBlock).toContain('stable 1-based media_id')
     expect(contextBlock).toContain(
-      'Historical images are available only after selecting their exact message_id',
+      'Historical images and videos are available only after selecting their exact message_id',
     )
   })
 
