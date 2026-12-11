@@ -6,8 +6,8 @@ import {
 } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import {
-  MAX_MODEL_INSPECTION_IMAGES,
-  queueModelInspectionImages,
+  MAX_MODEL_INSPECTION_MEDIA,
+  queueModelInspectionMedia,
   registerToolMediaBuffers,
   requireToolContext,
 } from './context'
@@ -24,7 +24,7 @@ export const loadChatMediaTool: AgentTool = {
   declaration: {
     type: 'function',
     name: 'load_chat_media',
-    description: `Load images from one exact Telegram message in retained chat history and register stable media_id values for later media tools. Up to ${MAX_MODEL_INSPECTION_IMAGES} distinct loaded images are available for visual inspection per request; excess images remain registered and are explicitly marked as not shown in the result. Use only for historical images. Choose messageId semantically from structured history; never guess it.`,
+    description: `Load images and videos from one exact Telegram message in retained chat history only when needed for the current request. Choose messageId from structured history, never guess it. Up to ${MAX_MODEL_INSPECTION_MEDIA} distinct items can be inspected per request. Use the returned media_id values for later media tools.`,
     parameters: {
       type: 'object',
       properties: {
@@ -64,23 +64,25 @@ export const loadChatMediaTool: AgentTool = {
       }
 
       const refs = getMessageMediaRefs(sourceMessage).filter(
-        (ref) => ref.mediaType === 'image',
+        (ref) => ref.mediaType === 'image' || ref.mediaType === 'video',
       )
       if (!refs.length) {
-        throw new Error(`message_id ${messageId} contains no supported images`)
+        throw new Error(
+          `message_id ${messageId} contains no supported images or videos`,
+        )
       }
 
       const media = await resolveMediaBuffers(refs, { getFile })
       if (!media.length) {
         throw new Error(
-          `images from message_id ${messageId} could not be loaded`,
+          `media from message_id ${messageId} could not be loaded`,
         )
       }
 
       const registered = registerToolMediaBuffers(
         media.map((item) => ({ ...item, origin: 'history' as const })),
       )
-      const limitReachedMediaIds = queueModelInspectionImages(registered)
+      const limitReachedMediaIds = queueModelInspectionMedia(registered)
       return registered
         .map(({ media: item, mediaId }) =>
           [
@@ -89,7 +91,7 @@ export const loadChatMediaTool: AgentTool = {
             `type=${item.mediaType}`,
             `mime_type=${item.mimeType}`,
             limitReachedMediaIds.has(mediaId)
-              ? `model_inspection=registered_but_not_shown reason=attachment_limit_reached limit=${MAX_MODEL_INSPECTION_IMAGES}`
+              ? `model_inspection=registered_but_not_shown reason=attachment_limit_reached limit=${MAX_MODEL_INSPECTION_MEDIA}`
               : 'model_inspection=available',
           ].join(' '),
         )

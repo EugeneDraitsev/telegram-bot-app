@@ -9,6 +9,7 @@ import { isAiAllowedChat } from '../aws/dynamo'
 import { logger } from '../logger'
 import { TtlCache } from '../ttl-cache'
 import { getMessageText } from '../utils/message-text.utils'
+import { getRecordingRefs } from '../utils/telegram.utils'
 import { sliceText } from '../utils/text.utils'
 import { getRedisClient } from './client'
 
@@ -93,7 +94,11 @@ function getMediaLabels(message: Message): {
     labels.push('audio')
     hasNonImageMedia = true
   }
-  if (message.video?.file_id) {
+  if (
+    message.video?.file_id ||
+    (message.rich_message &&
+      getRecordingRefs(message).some((ref) => ref.mediaType === 'video'))
+  ) {
     labels.push('video')
     hasNonImageMedia = true
   }
@@ -113,7 +118,7 @@ function getHistoryLineText(message: Message): string {
   const fullText = getMessageText(message)
   const text = fullText.length > 200 ? `${sliceText(fullText, 200)}…` : fullText
   const mediaMarker = `[media: ${mediaLabels.join(', ')}${
-    hasNonImageMedia ? '; load_chat_media: images only' : ''
+    hasNonImageMedia ? '; load_chat_media: images and videos only' : ''
   }]`
 
   if (text && mediaLabels.length === 0) {

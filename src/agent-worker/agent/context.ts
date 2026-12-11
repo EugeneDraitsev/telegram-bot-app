@@ -66,7 +66,7 @@ export function buildContextBlock(
     }
     lines.push(
       '- Reply rule: answer the current user message about this reply target first. Treat recent history as background unless the user explicitly asks about other messages.',
-      '- Media priority: if the reply target has media, inspect explicitly labeled Reply message media. Historical images are available only after selecting their exact message_id with load_chat_media.',
+      '- Media priority: if the reply target has media, inspect explicitly labeled Reply message media. Historical images and videos are available only after selecting their exact message_id with load_chat_media.',
     )
   }
 

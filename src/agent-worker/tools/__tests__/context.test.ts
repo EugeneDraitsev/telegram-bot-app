@@ -4,12 +4,12 @@ import type { MediaBuffer } from '@tg-bot/common'
 import { logger } from '@tg-bot/common'
 import {
   claimGeneratedMedia,
-  queueModelInspectionImages,
+  queueModelInspectionMedia,
   registerToolMediaBuffers,
   requireToolContext,
   runWithToolCallContext,
   runWithToolContext,
-  takePendingModelInspectionImages,
+  takePendingModelInspectionMedia,
   trackToolModelCall,
   withToolMediaBuffers,
 } from '../context'
@@ -145,8 +145,8 @@ describe('tool context', () => {
       const registered = registerToolMediaBuffers([historicalDownload])
 
       expect(registered).toEqual([{ media: current, mediaId: 1 }])
-      expect(queueModelInspectionImages(registered)).toEqual(new Set())
-      expect(takePendingModelInspectionImages()).toEqual([])
+      expect(queueModelInspectionMedia(registered)).toEqual(new Set())
+      expect(takePendingModelInspectionMedia()).toEqual([])
     })
   })
 })

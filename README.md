@@ -113,9 +113,10 @@ recovery enabled.
 Current, replied-to, and album media is registered in structured
 `MESSAGE_CONTEXT` and `MEDIA` blocks with stable `media_id` values and source
 message metadata. Historical media remains text-only until the model selects an
-exact Telegram `message_id`; `load_chat_media` then downloads only that
-message's images and exposes them on the next model round. Old images are never
-preloaded automatically.
+exact Telegram `message_id`. When asked about an earlier image or video,
+`load_chat_media` downloads media from that message only. The next model
+round receives the selected images and video observations. The same limit
+of four inspected history items per request covers both types.
 
 The agent waits for album messages and downloads request media only after the
 reply gate accepts the message (or an accepted agent command bypasses it).
@@ -123,9 +124,10 @@ Downloads run at most three at a time, each with a 10-second deadline covering
 metadata and body transfer. The 19 MiB per-file limit is checked before and
 during streaming; unavailable or oversized files are skipped.
 
-Forward a video or voice note to the bot in private, or reply to a recording
-with `/q что тут происходит?`. In enabled groups and channels, address the bot
-or use an agent command. A channel must deliver `channel_post` updates.
+Recordings follow the same reply rules as other media, including in private
+chats. Forwarding a clip alone does not request a summary. Reply to it with
+`/q что тут происходит?` or address the bot in a question.
+A channel must deliver `channel_post` updates.
 Telegram video notes, video documents, rich posts and album items are supported.
 
 The worker inspects up to three recordings at a time with GPT-6.3 Astra.

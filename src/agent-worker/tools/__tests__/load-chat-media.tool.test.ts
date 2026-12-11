@@ -6,7 +6,7 @@ import {
   requireToolContext,
   runWithToolContext,
   setToolHistoryMessages,
-  takePendingModelInspectionImages,
+  takePendingModelInspectionMedia,
 } from '../context'
 import { loadChatMediaTool } from '../load-chat-media.tool'
 
@@ -135,7 +135,7 @@ describe('loadChatMediaTool', () => {
     expect(resolveMediaBuffersMock).not.toHaveBeenCalled()
   })
 
-  test('rejects a historical message without supported images', async () => {
+  test('rejects a historical message without supported images or videos', async () => {
     getRawHistoryMock.mockResolvedValueOnce([
       {
         message_id: 123,
@@ -151,7 +151,7 @@ describe('loadChatMediaTool', () => {
         () => loadChatMediaTool.execute({ messageId: 123 }),
         { getFile: jest.fn() } as never,
       ),
-    ).rejects.toThrow('message_id 123 contains no supported images')
+    ).rejects.toThrow('message_id 123 contains no supported images or videos')
 
     expect(resolveMediaBuffersMock).not.toHaveBeenCalled()
   })
@@ -166,7 +166,7 @@ describe('loadChatMediaTool', () => {
         () => loadChatMediaTool.execute({ messageId: 123 }),
         { getFile: jest.fn() } as never,
       ),
-    ).rejects.toThrow('images from message_id 123 could not be loaded')
+    ).rejects.toThrow('media from message_id 123 could not be loaded')
   })
 
   test('queues only an explicitly loaded history image for model inspection', async () => {
@@ -198,13 +198,13 @@ describe('loadChatMediaTool', () => {
       [],
       async () => {
         await loadChatMediaTool.execute({ messageId: 124 })
-        expect(takePendingModelInspectionImages()).toEqual([
+        expect(takePendingModelInspectionMedia()).toEqual([
           {
             media: { ...loadedImage, origin: 'history' },
             mediaId: 1,
           },
         ])
-        expect(takePendingModelInspectionImages()).toEqual([])
+        expect(takePendingModelInspectionMedia()).toEqual([])
       },
       { getFile: jest.fn() } as never,
     )
@@ -248,7 +248,7 @@ describe('loadChatMediaTool', () => {
           )
         }
         expect(
-          takePendingModelInspectionImages().map(({ mediaId }) => mediaId),
+          takePendingModelInspectionMedia().map(({ mediaId }) => mediaId),
         ).toEqual([1, 2, 3, 4])
       },
       { getFile: jest.fn() } as never,
