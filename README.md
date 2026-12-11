@@ -205,7 +205,9 @@ the report.
 ### Model selection
 
 Language models, reasoning effort and fallbacks are configured in
-`src/agent-worker/agent/models.ts`. `/o` runs Claude Fable 5.2 at `xhigh`
+`src/agent-worker/agent/models.ts`. Ordinary replies and `/q` use GPT-6.3 Astra
+at `low` effort and fall back to Claude Fable 5.2 at `medium` effort.
+`/o` runs Claude Fable 5.2 at `xhigh`
 effort (`ANTHROPIC_API_KEY`) and falls back to GPT-6 Astra at medium reasoning.
 Chat roles also cap the tool loop: `/o` may run eight tool rounds, other
 messages four, and no new round starts after 150s or 90s respectively. A loop

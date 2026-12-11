@@ -56,6 +56,9 @@ const google = (model: string) => choose({ provider: 'google', model }, 'none')
 const anthropic = (model: string, reasoningEffort: AiReasoningEffort) =>
   choose({ provider: 'anthropic', model }, reasoningEffort)
 
+const CLAUDE_FABLE_5_2 = 'claude-fable-5-2'
+const GPT_6_ASTRA = 'gpt-6-astra'
+
 /** Engage/ignore decision on every eligible message: the hot path. */
 export const REPLY_GATE_ROLE: ModelRole = {
   primary: openai('gpt-6-luna', 'none'),
@@ -71,8 +74,8 @@ export const COMMAND_SAFETY_ROLE: ModelRole = {
 
 /** Routing, tool loop and final synthesis. */
 export const CHAT_ROLE: ChatRole = {
-  primary: anthropic('claude-fable-5-2', 'medium'),
-  fallback: openai('gpt-6-astra', 'low'),
+  primary: openai('gpt-6.3-astra', 'low'),
+  fallback: anthropic(CLAUDE_FABLE_5_2, 'medium'),
   timeoutMs: 25_000,
   maxToolIterations: 4,
   toolLoopBudgetMs: 90_000,
@@ -80,7 +83,7 @@ export const CHAT_ROLE: ChatRole = {
 
 /** Hosted code runtimes supported by the code_execution tool. */
 export const CODE_EXECUTION_ROLE: ModelRole = {
-  primary: CHAT_ROLE.fallback,
+  primary: openai(GPT_6_ASTRA, 'low'),
   fallback: google('gemini-3.8-flash'),
   timeoutMs: CHAT_ROLE.timeoutMs,
 }
@@ -101,8 +104,8 @@ export const WEB_SEARCH_TOTAL_TIMEOUT_MS = WEB_SEARCH_ROLE.timeoutMs * 2 + 2_000
  * clamps every call to the Lambda's remaining time.
  */
 export const DEEP_CHAT_ROLE: ChatRole = {
-  primary: { ...CHAT_ROLE.primary, reasoningEffort: 'xhigh' },
-  fallback: { ...CHAT_ROLE.fallback, reasoningEffort: 'medium' },
+  primary: anthropic(CLAUDE_FABLE_5_2, 'xhigh'),
+  fallback: openai(GPT_6_ASTRA, 'medium'),
   timeoutMs: 90_000,
   maxToolIterations: 8,
   toolLoopBudgetMs: 150_000,
