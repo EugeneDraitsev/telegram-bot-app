@@ -323,12 +323,20 @@ describe('buildInitialInput', () => {
           },
           {
             type: 'text',
-            text: 'Binary video media_id=1 is available to media-generation tools.',
+            text: 'Video inspection unavailable. Do not guess its contents. The original is still available to media-generation tools.',
           },
           { type: 'text', text: 'CURRENT_USER_REQUEST:\nedit this' },
         ],
       },
     ])
+  })
+
+  test('flags a video skipped during download instead of inferring it from a caption', () => {
+    const message = {
+      reply_to_message: { video: { file_id: 'large' }, caption: 'unverified' },
+    } as Message
+    const input = buildInitialInput(message, 'what happened?', [])
+    expect(JSON.stringify(input)).toContain('Recording download unavailable')
   })
 
   test('presents the voice transcript in the source message context', () => {

@@ -1,7 +1,7 @@
 import type { Message } from 'grammy/types'
 import type { Bot, Context } from 'grammy/web'
 
-import { enqueueReplyWorker } from '@tg-bot/common'
+import { enqueueReplyWorker, getRecordingRefs } from '@tg-bot/common'
 import { AGENT_COMMANDS, handleMessageWithAgent, isAgentCommand } from './agent'
 import {
   type CommandRegistry,
@@ -70,26 +70,26 @@ function normalizeCommandMessage(
   return { ...message, text: normalizedText }
 }
 
-function normalizeCommandUpdate(
-  update: Context['update'],
-  commandName: string,
-) {
-  const message = (update as { message?: Message }).message
-  if (!message) {
-    return update
+export function getIncomingMessage(ctx: Context): Message | undefined {
+  if (ctx.message) return ctx.message
+  const post = ctx.channelPost
+  // Keep album siblings so the worker can resolve a mixed photo/video post.
+  if (
+    post &&
+    (post.media_group_id ||
+      getRecordingRefs(post).length ||
+      (post.reply_to_message && getRecordingRefs(post.reply_to_message).length))
+  ) {
+    return post
   }
-
-  const normalizedMessage = normalizeCommandMessage(message, commandName)
-  return normalizedMessage === message
-    ? update
-    : { ...update, message: normalizedMessage }
+  return undefined
 }
 
 async function deferRegisteredCommand(
   ctx: Context,
   commandRegistry: CommandRegistry,
 ): Promise<boolean> {
-  const message = ctx.message as Message | undefined
+  const message = getIncomingMessage(ctx)
   const commandName = getRegisteredCommandName(
     message,
     commandRegistry,
@@ -108,7 +108,10 @@ async function deferRegisteredCommand(
     return true
   }
 
-  await enqueueReplyWorker(normalizeCommandUpdate(ctx.update, commandName))
+  await enqueueReplyWorker({
+    update_id: ctx.update.update_id,
+    message: normalizeCommandMessage(message, commandName),
+  })
   return true
 }
 
@@ -121,7 +124,7 @@ export const setupAllCommands = (bot: Bot, deferredCommands: boolean) => {
   const commandRegistry = installCommandRegistry(bot)
 
   if (deferredCommands) {
-    bot.on('message', async (ctx, next) => {
+    bot.on(['message', 'channel_post'], async (ctx, next) => {
       if (await deferRegisteredCommand(ctx, commandRegistry)) {
         return
       }
@@ -176,10 +179,11 @@ export const setupAllCommands = (bot: Bot, deferredCommands: boolean) => {
 
   // Smart agentic responses for non-command messages. Only ingress can
   // enqueue to the agent worker; the reply worker only sees commands.
-  bot.on('message', async (ctx, next) => {
+  bot.on(['message', 'channel_post'], async (ctx, next) => {
     await next()
 
-    const message = ctx.message as Message
+    const message = getIncomingMessage(ctx)
+    if (!message) return
     const chatId = ctx.chat?.id
     const isCommand = Boolean(
       getRegisteredCommandName(message, commandRegistry, ctx.me?.username),

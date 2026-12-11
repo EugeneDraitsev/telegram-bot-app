@@ -58,6 +58,7 @@ const anthropic = (model: string, reasoningEffort: AiReasoningEffort) =>
 
 const CLAUDE_FABLE_5_2 = 'claude-fable-5-2'
 const GPT_6_ASTRA = 'gpt-6-astra'
+const ASTRA_6_3_LOW = openai('gpt-6.3-astra', 'low')
 
 /** Engage/ignore decision on every eligible message: the hot path. */
 export const REPLY_GATE_ROLE: ModelRole = {
@@ -72,9 +73,15 @@ export const COMMAND_SAFETY_ROLE: ModelRole = {
   timeoutMs: 8_000,
 }
 
+/** Native Responses audio and hosted video reads require Astra 6.3. */
+export const RECORDING_ROLE = {
+  primary: ASTRA_6_3_LOW,
+  timeoutMs: 60_000,
+}
+
 /** Routing, tool loop and final synthesis. */
 export const CHAT_ROLE: ChatRole = {
-  primary: openai('gpt-6.3-astra', 'low'),
+  primary: ASTRA_6_3_LOW,
   fallback: anthropic(CLAUDE_FABLE_5_2, 'medium'),
   timeoutMs: 25_000,
   maxToolIterations: 4,

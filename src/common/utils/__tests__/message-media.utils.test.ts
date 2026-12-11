@@ -66,6 +66,36 @@ describe('collectMediaFileRefs', () => {
     ])
   })
 
+  test('finds video files and recordings in nested rich posts, deduplicating mirrors', () => {
+    const message = {
+      document: { file_id: 'file', mime_type: 'video/mp4' },
+      reply_to_message: {
+        rich_message: {
+          blocks: [
+            {
+              type: 'collage',
+              blocks: [
+                { type: 'video', video: { file_id: 'file' } },
+                { type: 'video', video: { file_id: 'clip', duration: 7 } },
+              ],
+            },
+            { type: 'voice_note', voice_note: { file_id: 'note' } },
+          ],
+        },
+      },
+    } as unknown as Message
+    expect(collectMediaFileRefs(message)).toEqual([
+      { fileId: 'file', mimeType: 'video/mp4', mediaType: 'video' },
+      {
+        fileId: 'clip',
+        mimeType: 'video/mp4',
+        mediaType: 'video',
+        durationSeconds: 7,
+      },
+      { fileId: 'note', mimeType: 'audio/ogg', mediaType: 'audio' },
+    ])
+  })
+
   test('collects a GIF animation as editable video', () => {
     const message = {
       animation: {

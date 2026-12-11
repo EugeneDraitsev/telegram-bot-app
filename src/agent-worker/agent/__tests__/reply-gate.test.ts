@@ -40,6 +40,34 @@ describe('shouldEngageWithMessage', () => {
     ).toEqual(false)
   })
 
+  test('treats a private recording as addressed to the bot and still gates group forwards', async () => {
+    const message = {
+      chat: { id: 123, type: 'private' },
+      video: { file_id: 'clip' },
+      forward_origin: { type: 'channel' },
+    } as unknown as Message
+    const params = { message, hasMedia: true, textContent: 'News' }
+    await expect(shouldEngageWithMessage(params)).resolves.toBe(true)
+    await expect(
+      shouldEngageWithMessage({
+        message: { chat: message.chat, voice: { file_id: 'voice' } } as Message,
+        hasMedia: true,
+        textContent: '',
+      }),
+    ).resolves.toBe(true)
+    expect(mockGenerateText).not.toHaveBeenCalled()
+    await expect(
+      shouldEngageWithMessage({
+        ...params,
+        message: {
+          ...message,
+          chat: { id: -123, type: 'group', title: 'group' },
+        },
+      }),
+    ).resolves.toBe(false)
+    expect(mockGenerateText).toHaveBeenCalledTimes(1)
+  })
+
   test('lets the model ignore a mention of another account', async () => {
     const message = { text: '@otherbot can you help?' } as Message
 

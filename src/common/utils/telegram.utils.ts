@@ -1,5 +1,5 @@
 import type { Api } from 'grammy'
-import type { Chat, Message, User } from 'grammy/types'
+import type { Chat, Message, RichBlock, User } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
 import { logger } from '../logger'
@@ -144,8 +144,6 @@ export interface MediaFileRef {
   context?: MediaMessageContext
 }
 
-const IMAGE_MIME_PREFIXES = ['image/']
-
 /** Telegram omits dimensions for some media (voice, video notes, documents). */
 function getDimensions(
   source: { width?: number; height?: number } | undefined,
@@ -172,16 +170,58 @@ function getMediaKindLabel(ref: MediaFileRef): string {
   return 'image'
 }
 
-function isImageDocument(
-  doc: { mime_type?: string; file_id?: string } | undefined,
-): doc is { mime_type: string; file_id: string } {
-  if (!doc?.file_id || !doc.mime_type) return false
-  return IMAGE_MIME_PREFIXES.some((prefix) => doc.mime_type?.startsWith(prefix))
+/** Direct recordings, including those nested in a forwarded rich post. */
+export function getRecordingRefs(message: Message): MediaFileRef[] {
+  const refs: MediaFileRef[] = []
+  function add(
+    file:
+      | Message['voice']
+      | Message['video']
+      | Message['video_note']
+      | Message['document'],
+    mediaType: 'audio' | 'video',
+  ) {
+    if (!file?.file_id) return
+    const mimeType = 'mime_type' in file && file.mime_type
+    refs.push({
+      fileId: file.file_id,
+      ...(file.file_unique_id ? { fileUniqueId: file.file_unique_id } : {}),
+      mediaType,
+      mimeType: mimeType || (mediaType === 'audio' ? 'audio/ogg' : 'video/mp4'),
+      ...('width' in file ? getDimensions(file) : {}),
+      ...('duration' in file && mediaType === 'video'
+        ? getDuration(file.duration)
+        : {}),
+    })
+  }
+  function visit(blocks: RichBlock[]) {
+    for (const block of blocks) {
+      if (block.type === 'video') add(block.video, 'video')
+      if (block.type === 'voice_note') add(block.voice_note, 'audio')
+      if (
+        block.type === 'document' &&
+        block.document.mime_type?.startsWith('video/')
+      )
+        add(block.document, 'video')
+      if ('blocks' in block) visit(block.blocks)
+      if (block.type === 'list') {
+        for (const item of block.items) visit(item.blocks)
+      }
+    }
+  }
+  // Telegram also sends an animation as a document. Keep its original dimensions.
+  if (!message.animation && message.document?.mime_type?.startsWith('video/'))
+    add(message.document, 'video')
+  add(message.voice, 'audio')
+  add(message.video, 'video')
+  add(message.video_note, 'video')
+  if (message.rich_message) visit(message.rich_message.blocks)
+  return refs
 }
 
 /**
  * Media carried by a single message, in a stable order:
- * photo, sticker, document (image only), voice, video, video_note, animation.
+ * photo, sticker, image document, recordings, animation.
  */
 function collectSingleMessageMediaFileRefs(
   message: Message | undefined,
@@ -215,7 +255,10 @@ function collectSingleMessageMediaFileRefs(
     })
   }
 
-  if (isImageDocument(message.document)) {
+  if (
+    message.document?.file_id &&
+    message.document.mime_type?.startsWith('image/')
+  ) {
     refs.push({
       fileId: message.document.file_id,
       ...(message.document.file_unique_id
@@ -227,41 +270,7 @@ function collectSingleMessageMediaFileRefs(
     })
   }
 
-  if (message.voice?.file_id) {
-    refs.push({
-      fileId: message.voice.file_id,
-      ...(message.voice.file_unique_id
-        ? { fileUniqueId: message.voice.file_unique_id }
-        : {}),
-      mimeType: message.voice.mime_type || 'audio/ogg',
-      mediaType: 'audio',
-    })
-  }
-
-  if (message.video?.file_id) {
-    refs.push({
-      fileId: message.video.file_id,
-      ...(message.video.file_unique_id
-        ? { fileUniqueId: message.video.file_unique_id }
-        : {}),
-      mimeType: message.video.mime_type || 'video/mp4',
-      mediaType: 'video',
-      ...getDimensions(message.video),
-      ...getDuration(message.video.duration),
-    })
-  }
-
-  if (message.video_note?.file_id) {
-    refs.push({
-      fileId: message.video_note.file_id,
-      ...(message.video_note.file_unique_id
-        ? { fileUniqueId: message.video_note.file_unique_id }
-        : {}),
-      mimeType: 'video/mp4',
-      mediaType: 'video',
-      ...getDuration(message.video_note.duration),
-    })
-  }
+  refs.push(...getRecordingRefs(message))
 
   // Telegram delivers GIFs as silent MP4 animations; only genuine .gif files
   // keep an image mime type.

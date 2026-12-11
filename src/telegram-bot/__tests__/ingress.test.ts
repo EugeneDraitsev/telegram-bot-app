@@ -45,3 +45,43 @@ test('bounds the cold-start getMe and answers 503 so Telegram retries', async ()
     'Bot handler error',
   )
 })
+
+test('enqueues a channel video for activity and agent processing without downloading it at ingress', async () => {
+  process.env.TELEGRAM_WEBHOOK_SECRET = 'secret'
+  jest.spyOn(Bot.prototype, 'init').mockImplementation(async function (
+    this: Bot,
+  ) {
+    this.botInfo = {
+      id: 100,
+      is_bot: true,
+      username: 'OurBot',
+    } as Bot['botInfo']
+  })
+  jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
+  const ack = { $metadata: {} }
+  const activity = jest
+    .spyOn(common, 'enqueueActivityWorker')
+    .mockResolvedValue(ack)
+  const agent = jest.spyOn(common, 'enqueueAgentWorker').mockResolvedValue(ack)
+  const fetchSpy = jest
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('unexpected download'))
+  const post = {
+    message_id: 7,
+    chat: { id: -100, type: 'channel', title: 'Test' },
+    caption: '/q explain',
+    caption_entities: [{ type: 'bot_command', offset: 0, length: 2 }],
+    video: { file_id: 'clip' },
+  }
+  const body = JSON.stringify({ update_id: 1, channel_post: post })
+  await expect(
+    handler({ ...event, body }, context, () => {}),
+  ).resolves.toMatchObject({ statusCode: 200 })
+  expect(activity).toHaveBeenCalledWith({ message: post, command: '/q' })
+  expect(agent).toHaveBeenCalledWith({
+    message: { ...post, caption: 'explain' },
+    bypassReplyGate: true,
+    commandName: 'q',
+  })
+  expect(fetchSpy).not.toHaveBeenCalled()
+})
