@@ -213,11 +213,11 @@ describe('getAgentDeliveryReplyMessageId', () => {
 })
 
 describe('buildInitialInput', () => {
-  test('asks for clarification when a bare command has no target or media', () => {
+  test('leaves a bare command without a target open to conversation context', () => {
     const [input] = buildInitialInput({ message_id: 10 } as Message, '', [])
     expect(input.content).toContainEqual({
       type: 'text',
-      text: 'CURRENT_USER_REQUEST:\nAsk the user what they would like help with.',
+      text: 'CURRENT_USER_REQUEST:\n[No additional text]',
     })
   })
 
@@ -236,8 +236,10 @@ describe('buildInitialInput', () => {
     ])
     expect(input.content).toContainEqual({
       type: 'text',
-      text: 'CURRENT_USER_REQUEST:\n[User sent media without text]',
+      text: 'CURRENT_USER_REQUEST:\n[No additional text]',
     })
+    expect(JSON.stringify(input)).toContain('relation=current-message')
+    expect(JSON.stringify(input)).toContain('message_id=9: show me')
   })
 
   test('orders request media and reply context without old history media', () => {
@@ -378,7 +380,7 @@ describe('buildInitialInput', () => {
     expect(input).toContain('Image download unavailable')
     expect(input).toContain('relation=current-message')
     expect(input).toContain('message_id=10')
-    expect(input).not.toContain('Respond directly to the Telegram reply target')
+    expect(input).toContain('No additional text')
     expect(input).not.toContain('User sent media without text')
   })
 

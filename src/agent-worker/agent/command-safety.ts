@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Message } from 'grammy/types'
 
 import {
+  getMessageContextText,
   getMessageSafetyIdentifier,
   getMessageText,
   getMetricStatusFromError,
@@ -59,7 +60,7 @@ export function buildCommandSafetyInput(
   recentHistory = '',
   recordingNotes?: string[],
 ): string {
-  const replyContext = getMessageText(message.reply_to_message)
+  const replyContext = getMessageContextText(message.reply_to_message)
   return JSON.stringify({
     currentRequest: getMessageText(message).trim() || replyContext,
     repliedToMessage: replyContext,

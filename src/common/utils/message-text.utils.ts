@@ -58,3 +58,14 @@ export function getMessageText(message?: Message): string {
     flattenRichBlocks(message?.rich_message?.blocks).trim()
   )
 }
+
+/** Describe structured Telegram content without turning it into command text. */
+export function getMessageContextText(message?: Message): string {
+  if (message?.poll) {
+    const { question, options } = message.poll
+    return `[poll] ${question}\n${options.map(({ text }) => text).join('\n')}`
+  }
+  if (message?.dice)
+    return `[dice: ${message.dice.emoji} ${message.dice.value}]`
+  return getMessageText(message)
+}

@@ -12,6 +12,7 @@ import {
   getChatMemory,
   getCommandMediaRefs,
   getGlobalMemory,
+  getMessageContextText,
   getMessageLogMeta,
   getMessageMediaRefs,
   getMessageText,
@@ -262,7 +263,7 @@ export function buildInitialInput(
     ({ media }) => media.context?.relation === 'reply-target',
   )
   if (message.reply_to_message && !hasReplyMedia) {
-    const replyText = getMessageText(message.reply_to_message)
+    const replyText = getMessageContextText(message.reply_to_message)
     const replyId = message.reply_to_message.message_id
     const replyLabel =
       typeof replyId === 'number'
@@ -271,7 +272,7 @@ export function buildInitialInput(
 
     parts.push({
       type: 'text',
-      text: `${replyLabel}: ${replyText || '[media]'}`,
+      text: `${replyLabel}: ${replyText || '[No message text]'}`,
     })
   }
 
@@ -286,28 +287,8 @@ export function buildInitialInput(
     })
   }
 
-  // Ingress strips a bare command. Its reply target can be text or media.
-  let request = textContent
-  if (!request.trim()) {
-    const replyOnly =
-      message.reply_to_message &&
-      indexedMedia.every(
-        ({ media }) =>
-          media.context?.relation === 'reply-target' ||
-          media.context?.relation === 'reply-album',
-      )
-    if (missing.length) {
-      request =
-        'Explain which attachment is unavailable. Use only the available media and ask the user to resend the missing file if needed.'
-    } else if (replyOnly) {
-      request =
-        'Respond directly to the Telegram reply target in its language or the language of the chat.'
-    } else if (indexedMedia.length) {
-      request = '[User sent media without text]'
-    } else {
-      request = 'Ask the user what they would like help with.'
-    }
-  }
+  // The actual command is in the context. Leave its intent to the agent.
+  const request = textContent.trim() ? textContent : '[No additional text]'
   parts.push({ type: 'text', text: `CURRENT_USER_REQUEST:\n${request}` })
 
   return [{ role: 'user', content: parts }]
@@ -689,6 +670,7 @@ export async function runAgenticLoop(
           requestMediaBuffers,
           {
             recentHistory,
+            commandName: options.commandName,
           },
         )
         const systemInstruction = buildSystemInstruction(
