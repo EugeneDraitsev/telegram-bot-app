@@ -30,6 +30,7 @@ test('bounds the cold-start getMe and answers 503 so Telegram retries', async ()
   const loggerError = jest
     .spyOn(common.logger, 'error')
     .mockImplementation(() => {})
+  jest.spyOn(Bot.prototype, 'isInited').mockReturnValue(false)
   const init = jest
     .spyOn(Bot.prototype, 'init')
     .mockRejectedValue(new Error('The operation timed out'))
@@ -49,15 +50,11 @@ test('bounds the cold-start getMe and answers 503 so Telegram retries', async ()
 
 function mockDispatch() {
   process.env.TELEGRAM_WEBHOOK_SECRET = 'secret'
-  jest.spyOn(Bot.prototype, 'init').mockImplementation(async function (
-    this: Bot,
-  ) {
-    this.botInfo = {
-      id: 100,
-      is_bot: true,
-      username: 'OurBot',
-    } as Bot['botInfo']
-  })
+  jest.spyOn(Api.prototype, 'getMe').mockResolvedValue({
+    id: 100,
+    is_bot: true,
+    username: 'OurBot',
+  } as Bot['botInfo'])
   jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
   const ack = { $metadata: {} }
   const activity = jest
