@@ -5,9 +5,11 @@ import { AGENT_COMMANDS } from '../../../telegram-bot/agent'
 import * as googleMedia from '../../services/google-media'
 import * as recordings from '../../services/recording-understanding'
 import * as agentTools from '../../tools'
+import { getHistoryTool } from '../../tools/get-history.tool'
 import { loadChatMediaTool } from '../../tools/load-chat-media.tool'
 import { generateMusicTool } from '../../tools/lyria-music.tool'
 import { generateVideoTool } from '../../tools/omni-video.tool'
+import { webSearchTool } from '../../tools/web-search.tool'
 import type { AgentTool, TelegramApi } from '../../types'
 import { runAgenticLoop } from '../agentic-loop'
 import * as commandSafety from '../command-safety'
@@ -354,6 +356,17 @@ describe('runAgenticLoop integration', () => {
     {
       name: 'text',
       target: { text: 'Кофе вкуснее без сахара.' },
+      expected: 'Кофе вкуснее без сахара.',
+    },
+    {
+      name: 'a poll',
+      target: {
+        poll: {
+          question: 'Когда играем?',
+          options: [{ text: 'Сегодня' }, { text: 'Завтра' }],
+        },
+      },
+      expected: 'Когда играем?',
     },
     {
       name: 'a forwarded video without a caption',
@@ -361,8 +374,9 @@ describe('runAgenticLoop integration', () => {
         forward_origin: { type: 'channel', chat: { id: -10, title: 'News' } },
         video: { file_id: 'clip' },
       },
+      expected: 'A cat jumps onto a table.',
     },
-  ])('bare /q replies directly to $name', async ({ target }) => {
+  ])('bare /q replies directly to $name', async ({ target, expected }) => {
     const request = {
       ...createMessage(''),
       reply_to_message: { message_id: 9, ...target },
@@ -383,19 +397,184 @@ describe('runAgenticLoop integration', () => {
     })
 
     const input = JSON.stringify(model.mock.calls[0]?.[0].messages)
-    expect(input).toContain('Respond directly to the Telegram reply target')
+    expect(model.mock.calls[0][0].system).toContain(
+      'explicitly invoked /q without additional text',
+    )
+    expect(input).toContain(expected)
     expect(input).not.toContain('User sent media without text')
     if ('video' in target) {
       expect(inspect).toHaveBeenCalledTimes(1)
       expect(input).toContain('relation=reply-target')
-      expect(input).toContain('A cat jumps onto a table.')
-    } else {
-      expect(input).toContain(target.text)
+    } else if ('poll' in target) {
+      expect(input).toContain('Сегодня')
+      expect(input).toContain('Завтра')
     }
     expect(delivery.sendResponses).toHaveBeenCalledWith(
       expect.objectContaining({ replyToMessageId: 9 }),
     )
   })
+
+  test.each([true, false])(
+    'bare /q lets the model consult older history and then search (forwarded video=%s)',
+    async (withVideo) => {
+      const request = createMessage('')
+      if (withVideo) {
+        request.reply_to_message = {
+          message_id: 9,
+          forward_origin: { type: 'channel' },
+          video: { file_id: 'clip' },
+        } as NonNullable<Message['reply_to_message']>
+      }
+      const media = common.getCommandMediaRefs(request).map((ref) => ({
+        ...ref,
+        buffer: Buffer.from(ref.fileId),
+      }))
+      jest
+        .spyOn(recordings, 'inspectRecording')
+        .mockResolvedValue('A station sign')
+      jest.spyOn(common, 'getChatMemory').mockResolvedValue('Планируем поездку')
+      jest
+        .spyOn(common, 'getRecentRawHistory')
+        .mockResolvedValue([
+          { ...createMessage('А та станция уже открылась?'), message_id: 8 },
+        ])
+      const older = jest
+        .spyOn(common, 'getRawHistory')
+        .mockResolvedValue([
+          { ...createMessage('Станция Северная'), message_id: 1 },
+        ])
+      const search = jest.fn().mockResolvedValue('Station opened yesterday')
+      jest
+        .spyOn(agentTools, 'getAgentTools')
+        .mockResolvedValue([
+          getHistoryTool,
+          loadChatMediaTool,
+          { ...webSearchTool, execute: search },
+        ])
+      const model = jest
+        .spyOn(modelCall, 'generateModelWithRetry')
+        .mockResolvedValueOnce(
+          createModelResult({
+            toolCalls: [
+              {
+                toolCallId: 'history',
+                toolName: 'get_chat_history',
+                input: { all: true },
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          createModelResult({
+            toolCalls: [
+              {
+                toolCallId: 'search',
+                toolName: 'web_search',
+                input: { query: 'Станция Северная' },
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(createModelResult({ text: 'Её открыли вчера.' }))
+
+      await runAgenticLoop(request, createApi(), media, undefined, {
+        commandName: 'q',
+      })
+
+      expect(replyGate.shouldEngageWithMessage).not.toHaveBeenCalled()
+      expect(commandSafety.checkCommandSafety).toHaveBeenCalledTimes(
+        withVideo ? 2 : 1,
+      )
+      const first = model.mock.calls[0][0]
+      expect(first.system).toContain(
+        'explicitly invoked /q without additional text',
+      )
+      expect(first.system).toContain(
+        'use tools as needed, just as for a written question',
+      )
+      expect(first.system).not.toContain('Recent history is background unless')
+      expect(first.system).toContain('А та станция уже открылась?')
+      expect(first.system).toContain('Планируем поездку')
+      expect(first.toolChoice).toBe('auto')
+      expect(Object.keys(first.tools ?? {})).toEqual(
+        expect.arrayContaining([
+          'get_chat_history',
+          'load_chat_media',
+          'web_search',
+        ]),
+      )
+      if (withVideo) {
+        expect(first.system).toContain('The reply target is a forward.')
+        expect(JSON.stringify(first.messages)).toContain('A station sign')
+      }
+      expect(older).toHaveBeenCalledWith(123)
+      expect(JSON.stringify(model.mock.calls[1][0].messages)).toContain(
+        'Станция Северная',
+      )
+      expect(search).toHaveBeenCalledWith({ query: 'Станция Северная' })
+      expect(JSON.stringify(model.mock.calls[2][0].messages)).toContain(
+        'Station opened yesterday',
+      )
+      expect(delivery.sendResponses).toHaveBeenCalledWith(
+        expect.objectContaining({
+          replyToMessageId: withVideo ? 9 : 10,
+          responses: [{ type: 'text', text: 'Её открыли вчера.' }],
+        }),
+      )
+    },
+  )
+
+  test.each([true, false])(
+    'bare /q on an album cover keeps the reply and tracks the sibling video (downloaded=%s)',
+    async (downloaded) => {
+      const request = {
+        ...createMessage(''),
+        reply_to_message: {
+          message_id: 9,
+          media_group_id: 'album',
+          photo: [{ file_id: 'cover', width: 100, height: 100 }],
+        },
+      } as Message
+      const mediaRefs = common.getCommandMediaRefs(request, [
+        {
+          message_id: 8,
+          media_group_id: 'album',
+          video: { file_id: 'clip' },
+        } as Message,
+      ])
+      const mediaBuffers = mediaRefs
+        .filter((ref) => downloaded || ref.fileId !== 'clip')
+        .map((ref) => ({ ...ref, buffer: Buffer.from(ref.fileId) }))
+      const inspect = jest
+        .spyOn(recordings, 'inspectRecording')
+        .mockResolvedValue('Album footage')
+      const model = jest
+        .spyOn(modelCall, 'generateModelWithRetry')
+        .mockResolvedValue(createModelResult({ text: 'answer' }))
+      await runAgenticLoop(request, createApi(), undefined, undefined, {
+        commandName: 'q',
+        loadMedia: async () => ({ mediaRefs, mediaBuffers }),
+      })
+
+      const input = JSON.stringify(model.mock.calls[0]?.[0].messages)
+      expect(model.mock.calls[0][0].system).toContain(
+        'explicitly invoked /q without additional text',
+      )
+      expect(input).toContain('media_id=1 type=image')
+      expect(input).toContain('relation=reply-album')
+      expect(inspect).toHaveBeenCalledTimes(downloaded ? 1 : 0)
+      if (downloaded) {
+        expect(input).toContain('Album footage')
+        expect(input).not.toContain('download unavailable')
+      } else {
+        expect(input).toMatch(/Recording download unavailable.*message_id=8/)
+        expect(input).not.toContain('media_id=2')
+      }
+      expect(delivery.sendResponses).toHaveBeenCalledWith(
+        expect.objectContaining({ replyToMessageId: 9 }),
+      )
+    },
+  )
 
   test('does not dispatch a command when the safety check is unavailable', async () => {
     jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
@@ -518,7 +697,7 @@ describe('runAgenticLoop integration', () => {
       const loadMedia = jest.fn(async () => {
         if (!bypassReplyGate)
           expect(replyGate.shouldEngageWithMessage).toHaveBeenCalledTimes(1)
-        return [media]
+        return { mediaRefs: [], mediaBuffers: [media] }
       })
       const modelSpy = jest
         .spyOn(modelCall, 'generateModelWithRetry')

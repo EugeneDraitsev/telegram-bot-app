@@ -148,9 +148,28 @@ describe('shouldEngageWithMessage', () => {
       )
       expect(system).toContain(`- "${text}" -> IGNORE`)
       expect(system).toContain('Is reply to OUR bot: false')
-      expect(system).toContain('Mentions OUR bot: false')
+      expect(system).toContain("This bot's username: @testbot")
     },
   )
+
+  test('lets the model interpret identical handles in different contexts', async () => {
+    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('ignore'))
+    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
+    const classify = (text: string) =>
+      shouldEngageWithMessage({
+        message: { text } as Message,
+        textContent: text,
+        hasMedia: false,
+        botInfo: OUR_BOT,
+      })
+    await expect(classify('нашёл подпись «@testbot»')).resolves.toBe(false)
+    await expect(classify('@testbot, это правда?')).resolves.toBe(true)
+    const [quoted, direct] = mockGenerateText.mock.calls
+    expect(quoted[0].system).toBe(direct[0].system)
+    expect(quoted[0].system).not.toContain('Mentions OUR bot')
+    expect(quoted[0].prompt).toContain('«@testbot»')
+    expect(direct[0].prompt).toBe('@testbot, это правда?')
+  })
 
   test('can engage with standalone questions without bot address words', async () => {
     mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))

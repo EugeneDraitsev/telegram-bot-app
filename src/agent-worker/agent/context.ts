@@ -2,13 +2,14 @@ import type { Message } from 'grammy/types'
 
 import {
   cleanModelMessage,
-  getMessageText,
+  getMessageContextText,
   type MediaBuffer,
 } from '@tg-bot/common'
 import type { AgentResponse } from '../types'
 
 interface BuildContextOptions {
   recentHistory?: string
+  commandName?: string
 }
 
 export function buildContextBlock(
@@ -38,9 +39,14 @@ export function buildContextBlock(
     `- Current date (Europe/Stockholm): ${currentDate}`,
     `- User: ${message.from?.first_name || 'Unknown'} (@${message.from?.username || 'no username'})`,
     `- Chat type: ${message.chat?.type || 'unknown'}`,
-    `- Message: "${textContent}"`,
     `- Has attached media: ${mediaSummary}`,
   ]
+
+  if (options.commandName && !textContent.trim()) {
+    lines.push(
+      `- The user explicitly invoked /${options.commandName} without additional text.`,
+    )
+  }
 
   if (mediaBuffers?.length) {
     lines.push(
@@ -50,24 +56,21 @@ export function buildContextBlock(
 
   if (message.reply_to_message) {
     const replyTarget = message.reply_to_message
-    const replyText = getMessageText(replyTarget) || '[media]'
+    const replyText = getMessageContextText(replyTarget)
     const replyLabel =
       typeof replyTarget.message_id === 'number'
         ? `message_id=${replyTarget.message_id}`
         : 'message_id=unknown'
-    const quoteText = message.quote?.text
-    if (quoteText) {
-      lines.push(
-        `- Telegram reply target (${replyLabel}): "${replyText}"`,
-        `- Quoted fragment from reply target: "${quoteText}"`,
-      )
-    } else {
-      lines.push(`- Telegram reply target (${replyLabel}): "${replyText}"`)
-    }
     lines.push(
-      '- Reply rule: answer the current user message about this reply target first. Treat recent history as background unless the user explicitly asks about other messages.',
-      '- Media priority: if the reply target has media, inspect explicitly labeled Reply message media. Historical images and videos are available only after selecting their exact message_id with load_chat_media.',
+      `- Telegram reply target (${replyLabel}): ${JSON.stringify(replyText)}`,
     )
+    if (replyTarget.forward_origin)
+      lines.push('- The reply target is a forward.')
+    if (message.quote?.text) {
+      lines.push(
+        `- Quoted fragment from reply target: ${JSON.stringify(message.quote.text)}`,
+      )
+    }
   }
 
   if (options.recentHistory) {

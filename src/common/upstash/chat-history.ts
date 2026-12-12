@@ -8,7 +8,7 @@ import type { Message } from 'grammy/types'
 import { isAiAllowedChat } from '../aws/dynamo'
 import { logger } from '../logger'
 import { TtlCache } from '../ttl-cache'
-import { getMessageText } from '../utils/message-text.utils'
+import { getMessageContextText } from '../utils/message-text.utils'
 import { getRecordingRefs } from '../utils/telegram.utils'
 import { sliceText } from '../utils/text.utils'
 import { getRedisClient } from './client'
@@ -111,11 +111,8 @@ function getMediaLabels(message: Message): {
 }
 
 function getHistoryLineText(message: Message): string {
-  if (message.dice) {
-    return `[dice: ${message.dice.emoji} ${message.dice.value}]`
-  }
   const { labels: mediaLabels, hasNonImageMedia } = getMediaLabels(message)
-  const fullText = getMessageText(message)
+  const fullText = getMessageContextText(message)
   const text = fullText.length > 200 ? `${sliceText(fullText, 200)}…` : fullText
   const mediaMarker = `[media: ${mediaLabels.join(', ')}${
     hasNonImageMedia ? '; load_chat_media: images and videos only' : ''

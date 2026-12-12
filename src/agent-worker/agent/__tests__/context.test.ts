@@ -26,10 +26,11 @@ describe('buildContextBlock', () => {
     expect(contextBlock).toContain('[10:00:00] User 1: previous message')
   })
 
-  test('marks reply media as priority context', () => {
+  test('identifies the reply photo and selected quote without prescribing a task', () => {
     const contextBlock = buildContextBlock(
       {
         ...BASE_MESSAGE,
+        quote: { text: 'photo', position: 6 },
         reply_to_message: {
           message_id: 44,
           caption: 'reply photo',
@@ -52,9 +53,9 @@ describe('buildContextBlock', () => {
       'Telegram reply target (message_id=44): "reply photo"',
     )
     expect(contextBlock).toContain('stable 1-based media_id')
-    expect(contextBlock).toContain(
-      'Historical images and videos are available only after selecting their exact message_id',
-    )
+    expect(contextBlock).toContain('Quoted fragment from reply target: "photo"')
+    expect(contextBlock).not.toContain('unless the user explicitly asks')
+    expect(contextBlock).not.toContain('without additional text')
   })
 
   test('reads the reply target text out of a rich message', () => {

@@ -73,7 +73,10 @@ export function isCommandAddressedToAnotherBot(
   return Boolean(targetBot && targetBot !== ownBot)
 }
 
-export function installCommandRegistry(bot: Bot): Set<string> {
+export function installCommandRegistry(
+  bot: Bot,
+  registryOnly = false,
+): Set<string> {
   const commands = new Set<string>()
   const originalCommand = bot.command.bind(bot) as Bot['command']
   ;(
@@ -89,7 +92,8 @@ export function installCommandRegistry(bot: Bot): Set<string> {
       }
     }
 
-    return originalCommand(command, ...middleware)
+    // At ingress even a fallthrough (e.g. a channel post) must never run a handler.
+    return registryOnly ? bot : originalCommand(command, ...middleware)
   }) as Bot['command']
 
   return commands
@@ -100,7 +104,7 @@ export function getRegisteredCommandName(
   registry: CommandRegistry,
   botUsername?: string,
 ): string | null {
-  if (!message) {
+  if (!message || message.forward_origin) {
     return null
   }
 

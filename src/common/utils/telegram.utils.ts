@@ -452,28 +452,14 @@ export interface MediaMessageContext {
   referencedByAuthor?: string
 }
 
-/**
- * Resolve all media from a message (photo, sticker, document-image, voice, video, video_note)
- * into downloaded buffers with MIME info for Gemini multimodal input.
- */
+/** Keep the complete list so the agent can identify failed downloads, including album items. */
 export async function getMultimodalMediaData(
   ctx: Context,
   extraMessages: Message[] = [],
-): Promise<{
-  combinedText: string
-  mediaBuffers: MediaBuffer[]
-  replyId: number
-  chatId: number | string
-  message: Message | undefined
-}> {
-  const { combinedText, replyId } = getCommandData(ctx.message, extraMessages)
-  const chatId = ctx?.chat?.id ?? ''
-
-  const refs = getCommandMediaRefs(ctx.message, extraMessages)
-
-  const mediaBuffers = await resolveMediaBuffers(refs, ctx.api)
-
-  return { combinedText, mediaBuffers, replyId, chatId, message: ctx.message }
+) {
+  const mediaRefs = getCommandMediaRefs(ctx.message, extraMessages)
+  const mediaBuffers = await resolveMediaBuffers(mediaRefs, ctx.api)
+  return { mediaRefs, mediaBuffers }
 }
 
 export type MediaResolverApi = Pick<Api, 'getFile'>

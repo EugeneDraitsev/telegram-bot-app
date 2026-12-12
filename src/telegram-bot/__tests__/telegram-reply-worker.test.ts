@@ -1,4 +1,4 @@
-import { Bot } from 'grammy/web'
+import { Api, Bot } from 'grammy/web'
 import type { Context as LambdaContext } from 'aws-lambda'
 import type { Update } from 'grammy/types'
 
@@ -22,7 +22,11 @@ describe('telegram reply worker', () => {
   let handleUpdate: jest.SpyInstance
 
   beforeEach(() => {
-    jest.spyOn(Bot.prototype, 'init').mockResolvedValue(undefined)
+    jest.spyOn(Api.prototype, 'getMe').mockResolvedValue({
+      id: 100,
+      is_bot: true,
+      username: 'OurBot',
+    } as Bot['botInfo'])
     handleUpdate = jest.spyOn(Bot.prototype, 'handleUpdate')
     jest
       .spyOn(common, 'runIdempotentWorkerTask')
