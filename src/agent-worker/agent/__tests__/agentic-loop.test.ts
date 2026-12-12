@@ -213,6 +213,33 @@ describe('getAgentDeliveryReplyMessageId', () => {
 })
 
 describe('buildInitialInput', () => {
+  test('asks for clarification when a bare command has no target or media', () => {
+    const [input] = buildInitialInput({ message_id: 10 } as Message, '', [])
+    expect(input.content).toContainEqual({
+      type: 'text',
+      text: 'CURRENT_USER_REQUEST:\nAsk the user what they would like help with.',
+    })
+  })
+
+  test('keeps captionless media sent in reply to a text message', () => {
+    const message = {
+      message_id: 10,
+      reply_to_message: { message_id: 9, text: 'show me' },
+    } as Message
+    const [input] = buildInitialInput(message, '', [
+      {
+        buffer: Buffer.from('image'),
+        mediaType: 'image',
+        mimeType: 'image/png',
+        context: { relation: 'current-message', messageId: 10 },
+      },
+    ])
+    expect(input.content).toContainEqual({
+      type: 'text',
+      text: 'CURRENT_USER_REQUEST:\n[User sent media without text]',
+    })
+  })
+
   test('orders request media and reply context without old history media', () => {
     const requestImage = {
       buffer: Buffer.from('request'),

@@ -283,10 +283,27 @@ export function buildInitialInput(
       text: 'Recording download unavailable. Do not infer the contents from the caption. Ask for a shorter file if needed.',
     })
   }
-  parts.push({
-    type: 'text',
-    text: `CURRENT_USER_REQUEST:\n${textContent || '[User sent media without text]'}`,
-  })
+
+  // Ingress strips a bare command. Its reply target can be text or media.
+  let request = textContent
+  if (!request.trim()) {
+    const replyOnly =
+      message.reply_to_message &&
+      indexedMedia.every(
+        ({ media }) =>
+          media.context?.relation === 'reply-target' ||
+          media.context?.relation === 'reply-album',
+      )
+    if (replyOnly) {
+      request =
+        'Respond directly to the Telegram reply target in its language or the language of the chat.'
+    } else if (indexedMedia.length) {
+      request = '[User sent media without text]'
+    } else {
+      request = 'Ask the user what they would like help with.'
+    }
+  }
+  parts.push({ type: 'text', text: `CURRENT_USER_REQUEST:\n${request}` })
 
   return [{ role: 'user', content: parts }]
 }
