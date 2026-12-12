@@ -350,6 +350,53 @@ describe('runAgenticLoop integration', () => {
     },
   )
 
+  test.each([
+    {
+      name: 'text',
+      target: { text: 'Кофе вкуснее без сахара.' },
+    },
+    {
+      name: 'a forwarded video without a caption',
+      target: {
+        forward_origin: { type: 'channel', chat: { id: -10, title: 'News' } },
+        video: { file_id: 'clip' },
+      },
+    },
+  ])('bare /q replies directly to $name', async ({ target }) => {
+    const request = {
+      ...createMessage(''),
+      reply_to_message: { message_id: 9, ...target },
+    } as Message
+    const media = common.getCommandMediaRefs(request).map((ref) => ({
+      ...ref,
+      buffer: Buffer.from(ref.fileId),
+    }))
+    const inspect = jest
+      .spyOn(recordings, 'inspectRecording')
+      .mockResolvedValue('A cat jumps onto a table.')
+    const model = jest
+      .spyOn(modelCall, 'generateModelWithRetry')
+      .mockResolvedValue(createModelResult({ text: 'answer' }))
+
+    await runAgenticLoop(request, createApi(), media, undefined, {
+      commandName: 'q',
+    })
+
+    const input = JSON.stringify(model.mock.calls[0]?.[0].messages)
+    expect(input).toContain('Respond directly to the Telegram reply target')
+    expect(input).not.toContain('User sent media without text')
+    if ('video' in target) {
+      expect(inspect).toHaveBeenCalledTimes(1)
+      expect(input).toContain('relation=reply-target')
+      expect(input).toContain('A cat jumps onto a table.')
+    } else {
+      expect(input).toContain(target.text)
+    }
+    expect(delivery.sendResponses).toHaveBeenCalledWith(
+      expect.objectContaining({ replyToMessageId: 9 }),
+    )
+  })
+
   test('does not dispatch a command when the safety check is unavailable', async () => {
     jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
       allowed: false,
