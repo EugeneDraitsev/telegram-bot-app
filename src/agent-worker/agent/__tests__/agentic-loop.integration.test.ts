@@ -397,6 +397,56 @@ describe('runAgenticLoop integration', () => {
     )
   })
 
+  test.each([true, false])(
+    'bare /q on an album cover keeps the reply and tracks the sibling video (downloaded=%s)',
+    async (downloaded) => {
+      const request = {
+        ...createMessage(''),
+        reply_to_message: {
+          message_id: 9,
+          media_group_id: 'album',
+          photo: [{ file_id: 'cover', width: 100, height: 100 }],
+        },
+      } as Message
+      const mediaRefs = common.getCommandMediaRefs(request, [
+        {
+          message_id: 8,
+          media_group_id: 'album',
+          video: { file_id: 'clip' },
+        } as Message,
+      ])
+      const mediaBuffers = mediaRefs
+        .filter((ref) => downloaded || ref.fileId !== 'clip')
+        .map((ref) => ({ ...ref, buffer: Buffer.from(ref.fileId) }))
+      const inspect = jest
+        .spyOn(recordings, 'inspectRecording')
+        .mockResolvedValue('Album footage')
+      const model = jest
+        .spyOn(modelCall, 'generateModelWithRetry')
+        .mockResolvedValue(createModelResult({ text: 'answer' }))
+      await runAgenticLoop(request, createApi(), undefined, undefined, {
+        commandName: 'q',
+        loadMedia: async () => ({ mediaRefs, mediaBuffers }),
+      })
+
+      const input = JSON.stringify(model.mock.calls[0]?.[0].messages)
+      expect(input).toContain('media_id=1 type=image')
+      expect(input).toContain('relation=reply-album')
+      expect(inspect).toHaveBeenCalledTimes(downloaded ? 1 : 0)
+      if (downloaded) {
+        expect(input).toContain('Album footage')
+        expect(input).toContain('Respond directly to the Telegram reply target')
+        expect(input).not.toContain('download unavailable')
+      } else {
+        expect(input).toMatch(/Recording download unavailable.*message_id=8/)
+        expect(input).not.toContain('media_id=2')
+      }
+      expect(delivery.sendResponses).toHaveBeenCalledWith(
+        expect.objectContaining({ replyToMessageId: 9 }),
+      )
+    },
+  )
+
   test('does not dispatch a command when the safety check is unavailable', async () => {
     jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
       allowed: false,
@@ -518,7 +568,7 @@ describe('runAgenticLoop integration', () => {
       const loadMedia = jest.fn(async () => {
         if (!bypassReplyGate)
           expect(replyGate.shouldEngageWithMessage).toHaveBeenCalledTimes(1)
-        return [media]
+        return { mediaRefs: [], mediaBuffers: [media] }
       })
       const modelSpy = jest
         .spyOn(modelCall, 'generateModelWithRetry')

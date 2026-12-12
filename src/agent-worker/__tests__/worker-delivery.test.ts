@@ -49,11 +49,8 @@ beforeEach(() => {
   jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
   jest.spyOn(common, 'getMediaGroupMessages').mockResolvedValue([])
   jest.spyOn(common, 'getMultimodalMediaData').mockResolvedValue({
+    mediaRefs: [],
     mediaBuffers: [],
-    combinedText: '',
-    replyId: 10,
-    chatId: 123,
-    message: undefined,
   })
 })
 

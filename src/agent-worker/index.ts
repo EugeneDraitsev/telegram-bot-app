@@ -98,12 +98,9 @@ export const processAgentWorker = async (
           invocationDeadline: Date.now() + context.getRemainingTimeInMillis(),
           loadMedia: async () => {
             const extraMessages = await getMediaGroupMessages(ctx)
-            const { mediaBuffers } = await getMultimodalMediaData(
-              ctx,
-              extraMessages,
-            )
-            mediaCount = mediaBuffers.length
-            return mediaBuffers
+            const media = await getMultimodalMediaData(ctx, extraMessages)
+            mediaCount = media.mediaBuffers.length
+            return media
           },
         })
         logger.info(

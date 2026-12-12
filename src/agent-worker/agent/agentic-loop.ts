@@ -10,9 +10,12 @@ import {
   DEFAULT_AGENT_HISTORY_LIMIT,
   formatHistoryForDisplay,
   getChatMemory,
+  getCommandMediaRefs,
   getGlobalMemory,
   getMessageLogMeta,
+  getMessageMediaRefs,
   getMessageText,
+  type getMultimodalMediaData,
   getRecentRawHistory,
   isPermanentTelegramError,
   isTelegramReplyTargetMissingError,
@@ -114,10 +117,6 @@ function getLoopFailureReply(error: unknown): string {
 
 // ── Content building ─────────────────────────────────────────
 
-function hasOwnTextContent(message: Message): boolean {
-  return Boolean((message.text || message.caption || '').trim())
-}
-
 export function getAgentDeliveryReplyMessageId(
   message: Message,
   preferReplyTargetForEmptyText = false,
@@ -128,7 +127,8 @@ export function getAgentDeliveryReplyMessageId(
   if (
     preferReplyTargetForEmptyText &&
     typeof replyMessageId === 'number' &&
-    !hasOwnTextContent(message)
+    !getMessageText(message).trim() &&
+    !getMessageMediaRefs(message).length
   ) {
     return replyMessageId
   }
@@ -252,6 +252,7 @@ export function buildInitialInput(
   message: Message,
   textContent: string,
   mediaBuffers: RequestMedia[] | undefined,
+  mediaRefs = getCommandMediaRefs(message),
 ): ModelMessage[] {
   const indexedMedia = (mediaBuffers ?? [])
     .map((media, index) => ({ media, mediaId: index + 1 }))
@@ -274,13 +275,14 @@ export function buildInitialInput(
     })
   }
 
-  if (
-    !indexedMedia.some(({ media }) => media.mediaType !== 'image') &&
-    collectMediaFileRefs(message).some((ref) => ref.mediaType !== 'image')
-  ) {
+  const missing = mediaRefs.filter(
+    (ref) => !indexedMedia.some(({ media }) => media.fileId === ref.fileId),
+  )
+  for (const ref of missing) {
+    const kind = ref.mediaType === 'image' ? 'Image' : 'Recording'
     parts.push({
       type: 'text',
-      text: 'Recording download unavailable. Do not infer the contents from the caption. Ask for a shorter file if needed.',
+      text: `${kind} download unavailable: type=${ref.mediaType} relation=${ref.context?.relation ?? 'unknown'} message_id=${ref.context?.messageId ?? 'unknown'}. Tell the user if this limits the answer. Do not guess its contents or substitute another file.`,
     })
   }
 
@@ -294,7 +296,10 @@ export function buildInitialInput(
           media.context?.relation === 'reply-target' ||
           media.context?.relation === 'reply-album',
       )
-    if (replyOnly) {
+    if (missing.length) {
+      request =
+        'Explain which attachment is unavailable. Use only the available media and ask the user to resend the missing file if needed.'
+    } else if (replyOnly) {
       request =
         'Respond directly to the Telegram reply target in its language or the language of the chat.'
     } else if (indexedMedia.length) {
@@ -397,7 +402,7 @@ export async function runAgenticLoop(
   options: {
     bypassReplyGate?: boolean
     commandName?: string
-    loadMedia?: () => Promise<MediaBuffer[]>
+    loadMedia?: () => ReturnType<typeof getMultimodalMediaData>
     /** Epoch ms the Lambda dies at; the loop keeps DELIVERY_RESERVE_MS of it. */
     invocationDeadline?: number
   } = {},
@@ -534,8 +539,19 @@ export async function runAgenticLoop(
         }
         return prepared
       }
-      const loadRequestMedia = async () =>
-        prepareMedia(mediaBuffers ?? (await options.loadMedia?.()) ?? [])
+      const loadRequestMedia = async () => {
+        const loaded =
+          !mediaBuffers && options.loadMedia
+            ? await options.loadMedia()
+            : {
+                mediaRefs: getCommandMediaRefs(message),
+                mediaBuffers: mediaBuffers ?? [],
+              }
+        return {
+          refs: loaded.mediaRefs,
+          buffers: await prepareMedia(loaded.mediaBuffers),
+        }
+      }
       const allowRecordings = async (items: RequestMedia[]) => {
         if (!bypassReplyGate) return true
         const transcripts = items.flatMap((media) =>
@@ -547,11 +563,11 @@ export async function runAgenticLoop(
         )
         return !transcripts.length || allowCommand(transcripts)
       }
-      let commandMedia: RequestMedia[] | undefined
+      let commandMedia: Awaited<ReturnType<typeof loadRequestMedia>> | undefined
       if (bypassReplyGate) {
         if (!(await allowCommand())) return
         commandMedia = await loadRequestMedia()
-        if (!(await allowRecordings(commandMedia))) return
+        if (!(await allowRecordings(commandMedia.buffers))) return
       }
 
       const handledByDynamicCommand = await runDynamicCommand({
@@ -630,7 +646,7 @@ export async function runAgenticLoop(
       // Load tools + history in parallel (only after gate confirms we'll respond)
       const preloadStartedAt = Date.now()
       logger.info({ ...messageMeta }, 'loop.preload_start')
-      const [loadedTools, rawHistory, requestMediaBuffers] = await Promise.all([
+      const [loadedTools, rawHistory, requestMedia] = await Promise.all([
         preloadWithFallback({
           chatId,
           name: 'agent_tools',
@@ -663,6 +679,7 @@ export async function runAgenticLoop(
       // intentionally selects one message through load_chat_media. Only media
       // attached to the current message, its reply target, or their albums is
       // visible to the routing model.
+      const { buffers: requestMediaBuffers, refs } = requestMedia
       const inputMediaCount = requestMediaBuffers.length
       await withToolMediaBuffers(requestMediaBuffers, async () => {
         const contextBlock = buildContextBlock(
@@ -696,6 +713,7 @@ export async function runAgenticLoop(
           message,
           textContent,
           requestMediaBuffers,
+          refs,
         )
 
         const result = await runToolLoop(

@@ -366,6 +366,47 @@ describe('buildInitialInput', () => {
     expect(JSON.stringify(input)).toContain('Recording download unavailable')
   })
 
+  test('a failed photo with a /q caption is not a bare reply to the earlier text', () => {
+    const message = {
+      message_id: 10,
+      caption: '',
+      photo: [{ file_id: 'photo', width: 200, height: 200 }],
+      reply_to_message: { message_id: 9, text: 'earlier text' },
+    } as Message
+    const input = JSON.stringify(buildInitialInput(message, '', []))
+    expect(getAgentDeliveryReplyMessageId(message, true)).toBe(10)
+    expect(input).toContain('Image download unavailable')
+    expect(input).toContain('relation=current-message')
+    expect(input).toContain('message_id=10')
+    expect(input).not.toContain('Respond directly to the Telegram reply target')
+    expect(input).not.toContain('User sent media without text')
+  })
+
+  test('identifies a missing reply video even if the current video loaded', () => {
+    const message = {
+      message_id: 10,
+      video: { file_id: 'one' },
+      reply_to_message: { message_id: 9, video: { file_id: 'two' } },
+    } as Message
+    const input = JSON.stringify(
+      buildInitialInput(message, 'compare both clips', [
+        {
+          fileId: 'one',
+          mediaType: 'video',
+          mimeType: 'video/mp4',
+          buffer: Buffer.from('one'),
+          transcript: 'First clip',
+        },
+      ]),
+    )
+    expect(input).toContain('First clip')
+    expect(input).toContain('compare both clips')
+    expect(input).toMatch(
+      /Recording download unavailable.*reply-target.*message_id=9/,
+    )
+    expect(input).not.toContain('media_id=2')
+  })
+
   test('presents the voice transcript in the source message context', () => {
     const requestAudio = {
       buffer: Buffer.from('voice'),

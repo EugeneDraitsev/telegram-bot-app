@@ -4,7 +4,6 @@ import type { Bot, Context } from 'grammy/web'
 import { enqueueReplyWorker, getRecordingRefs } from '@tg-bot/common'
 import { AGENT_COMMANDS, handleMessageWithAgent, isAgentCommand } from './agent'
 import {
-  type CommandRegistry,
   getRegisteredCommandName,
   installCommandRegistry,
   isCommandAddressedToAnotherBot,
@@ -76,7 +75,9 @@ export function getIncomingMessage(ctx: Context): Message | undefined {
   // Keep album siblings so the worker can resolve a mixed photo/video post.
   if (
     post &&
-    (post.media_group_id ||
+    ((post.text || post.caption)?.startsWith('/') ||
+      post.media_group_id ||
+      post.reply_to_message?.media_group_id ||
       getRecordingRefs(post).length ||
       (post.reply_to_message && getRecordingRefs(post.reply_to_message).length))
   ) {
@@ -85,56 +86,13 @@ export function getIncomingMessage(ctx: Context): Message | undefined {
   return undefined
 }
 
-async function deferRegisteredCommand(
-  ctx: Context,
-  commandRegistry: CommandRegistry,
-): Promise<boolean> {
-  const message = getIncomingMessage(ctx)
-  const commandName = getRegisteredCommandName(
-    message,
-    commandRegistry,
-    ctx.me?.username,
-  )
-  if (!message || !commandName) {
-    return false
-  }
-
-  if (isAgentCommand(commandName)) {
-    await handleMessageWithAgent(message, {
-      bypassReplyGate: true,
-      stripCommand: true,
-      commandName,
-    })
-    return true
-  }
-
-  await enqueueReplyWorker({
-    update_id: ctx.update.update_id,
-    message: normalizeCommandMessage(message, commandName),
-  })
-  return true
-}
-
 /**
  * Sets up all bot commands with unified configuration.
  * @param bot - The grammy Bot instance
  * @param deferredCommands - If true, long-running commands are enqueued in SQS
  */
 export const setupAllCommands = (bot: Bot, deferredCommands: boolean) => {
-  const commandRegistry = installCommandRegistry(bot)
-
-  if (deferredCommands) {
-    bot.on(['message', 'channel_post'], async (ctx, next) => {
-      if (await deferRegisteredCommand(ctx, commandRegistry)) {
-        return
-      }
-
-      await next()
-    })
-
-    // deferRegisteredCommand routes AGENT_COMMANDS, so they only need registering.
-    for (const commandName of AGENT_COMMANDS) commandRegistry.add(commandName)
-  }
+  const commandRegistry = installCommandRegistry(bot, deferredCommands)
 
   // /h <text?> - huyator
   // /y <text?> - yasnoficator
@@ -177,17 +135,40 @@ export const setupAllCommands = (bot: Bot, deferredCommands: boolean) => {
     return commandRegistry
   }
 
-  // Smart agentic responses for non-command messages. Only ingress can
-  // enqueue to the agent worker; the reply worker only sees commands.
-  bot.on(['message', 'channel_post'], async (ctx, next) => {
-    await next()
+  for (const name of AGENT_COMMANDS) commandRegistry.add(name)
 
+  bot.on(['message', 'channel_post'], async (ctx, next) => {
     const message = getIncomingMessage(ctx)
     if (!message) return
-    const chatId = ctx.chat?.id
-    const isCommand = Boolean(
-      getRegisteredCommandName(message, commandRegistry, ctx.me?.username),
+    // Forwarded slash commands (including dynamic ones) are history only.
+    if (
+      message.forward_origin &&
+      (message.text || message.caption)?.trimStart().startsWith('/')
     )
+      return
+
+    const commandName = getRegisteredCommandName(
+      message,
+      commandRegistry,
+      ctx.me?.username,
+    )
+    if (commandName) {
+      if (isAgentCommand(commandName)) {
+        await handleMessageWithAgent(message, {
+          bypassReplyGate: true,
+          stripCommand: true,
+          commandName,
+        })
+      } else {
+        await enqueueReplyWorker({
+          update_id: ctx.update.update_id,
+          message: normalizeCommandMessage(message, commandName),
+        })
+      }
+      return
+    }
+
+    await next()
     const isOtherBotCommand = isCommandAddressedToAnotherBot(
       message,
       ctx.me?.username,
@@ -196,12 +177,7 @@ export const setupAllCommands = (bot: Bot, deferredCommands: boolean) => {
       message.media_group_id && !message.text && !message.caption,
     )
 
-    if (
-      isCommand ||
-      isOtherBotCommand ||
-      isCaptionlessAlbumMessage ||
-      !chatId
-    ) {
+    if (isOtherBotCommand || isCaptionlessAlbumMessage || !ctx.chat?.id) {
       return
     }
 
