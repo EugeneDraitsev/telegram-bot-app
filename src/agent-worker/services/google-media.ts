@@ -1,8 +1,5 @@
-import { generateText, type ModelMessage } from 'ai'
-
 import {
   extractTelegramVideoFrames,
-  getAiSdkGoogleProvider,
   getErrorMessage,
   getGoogleApiKey,
   logger,
@@ -16,7 +13,9 @@ import {
   extractOmniInteractionVideo,
 } from './google-interactions.adapter'
 
-const GOOGLE_MEDIA_REQUEST_TIMEOUT_MS = 160_000
+const OMNI_REQUEST_TIMEOUT_MS = 160_000
+const LYRIA_REQUEST_TIMEOUT_MS = 300_000
+const TOOL_SLACK_MS = 10_000
 const GOOGLE_INTERACTIONS_URL =
   'https://generativelanguage.googleapis.com/v1beta/interactions'
 // Inline media is base64-encoded in JSON (~4/3 expansion). Keep raw inputs at
@@ -25,18 +24,14 @@ const MAX_INLINE_MEDIA_RAW_BYTES = 14 * 1024 * 1024
 const MAX_OMNI_MEDIA_ITEMS = 3
 const MAX_LYRIA_IMAGES = 10
 
-export const GOOGLE_MEDIA_TOOL_TIMEOUT_MS = 170_000
+export const LYRIA_TOOL_TIMEOUT_MS = LYRIA_REQUEST_TIMEOUT_MS + TOOL_SLACK_MS
 // Omni can spend its whole budget generating after a long input was trimmed.
 export const OMNI_VIDEO_TOOL_TIMEOUT_MS =
-  GOOGLE_MEDIA_TOOL_TIMEOUT_MS + VIDEO_TRIM_TIMEOUT_MS
+  OMNI_REQUEST_TIMEOUT_MS + TOOL_SLACK_MS + VIDEO_TRIM_TIMEOUT_MS
 
 export const OMNI_VIDEO_MODEL = 'gemini-omni-1.2-flash'
-export const LYRIA_CLIP_MODEL = 'lyria-3.5-clip-preview'
-export const LYRIA_PRO_MODEL = 'lyria-3.5-pro-preview'
-// Both 3.5 ids shipped on 2026-09-03 as the documented replacements for
-// lyria-3-*-preview, but they are not enabled on every project yet: this one
-// still gets a 404 for them while the unlisted `lyria-3.5` resolves and
-// generates. Drop the fallback once the rollout reaches us.
+export const LYRIA_MODEL = 'lyria-4'
+// Lyria 4 doesn't accept images. 3.5 also covers a project missing Lyria 4.
 export const LYRIA_FALLBACK_MODEL = 'lyria-3.5'
 
 // 360p keeps generation fast and costs a third of 720p.
@@ -50,10 +45,7 @@ const MAX_OMNI_INPUT_VIDEO_SECONDS = 15
 const UNSUPPORTED_OMNI_MIME_TYPES = new Set(['image/gif'])
 
 export type OmniAspectRatio = '9:16' | '16:9'
-export type LyriaModel =
-  | typeof LYRIA_CLIP_MODEL
-  | typeof LYRIA_PRO_MODEL
-  | typeof LYRIA_FALLBACK_MODEL
+export type LyriaModel = typeof LYRIA_MODEL | typeof LYRIA_FALLBACK_MODEL
 
 interface GeneratedMedia {
   buffer: Buffer
@@ -77,7 +69,7 @@ class OmniVideoInputRefusedError extends Error {
 
 class GoogleMediaInteractionError extends Error {
   constructor(
-    status: number,
+    readonly status: number,
     readonly providerCode: string | undefined,
     readonly reason: string,
   ) {
@@ -105,27 +97,6 @@ function createInteractionError(
   )
 }
 
-/**
- * The AI SDK only parses the Gemini error shape, so an Interactions failure
- * reaches us as its bare status text ("Bad Request"). The provider's code and
- * reason are still in the raw body of the APICallError.
- */
-function recoverInteractionError(error: unknown): unknown {
-  const { statusCode, responseBody } = (error ?? {}) as {
-    statusCode?: unknown
-    responseBody?: unknown
-  }
-  if (typeof statusCode !== 'number' || typeof responseBody !== 'string') {
-    return error
-  }
-
-  let body: unknown = null
-  try {
-    body = JSON.parse(responseBody)
-  } catch {}
-  return createInteractionError(statusCode, body, getErrorMessage(error))
-}
-
 interface GeneratedMusic extends GeneratedMedia {
   text?: string
 }
@@ -138,10 +109,7 @@ export class LyriaModelUnavailableError extends Error {
   }
 }
 
-/**
- * Google's filter refused the brief: `prohibited_content` on the input within
- * a second, or `content_blocked` on the output after a full generation.
- */
+/** Google can refuse the input immediately or block the generated track. */
 export class LyriaPromptRefusedError extends Error {
   constructor(readonly reason: string) {
     super(`Google refused the music prompt: ${reason}`)
@@ -149,9 +117,12 @@ export class LyriaPromptRefusedError extends Error {
   }
 }
 
-const GOOGLE_CONTENT_REFUSAL_CODES = new Set([
+const LYRIA_CONTENT_REFUSAL_CODES = new Set([
   'prohibited_content',
   'content_blocked',
+  'recitation',
+  'safety',
+  'blocklist',
 ])
 
 function prepareInlineMedia(
@@ -347,62 +318,52 @@ export function shortenOmniVideos(
   return Promise.all(media.map((item) => shortenVideo(item, aspectRatio)))
 }
 
-function createPrompt(
-  text: string,
-  media: MediaBuffer[],
-): string | ModelMessage[] {
-  if (!media.length) return text
-
+function mediaInput(prompt: string, media: MediaBuffer[]) {
   return [
-    {
-      role: 'user',
-      content: [
-        ...media.map((item) => ({
-          type: 'file' as const,
-          data: item.buffer,
-          mediaType: item.mimeType,
-        })),
-        { type: 'text', text },
-      ],
-    },
+    ...media.map((item) => ({
+      type: item.mediaType,
+      mime_type: item.mimeType,
+      data: item.buffer.toString('base64'),
+    })),
+    { type: 'text', text: prompt.trim() },
   ]
 }
 
 async function postGoogleInteraction(
   body: Record<string, unknown>,
+  timeoutMs: number,
+  explain: (error: unknown) => Error | undefined,
+  revision?: string,
 ): Promise<unknown> {
-  const response = await fetch(GOOGLE_INTERACTIONS_URL, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-goog-api-key': getGoogleApiKey(),
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(GOOGLE_MEDIA_REQUEST_TIMEOUT_MS),
-  })
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw createInteractionError(response.status, body, response.statusText)
-  }
-
-  return response.json()
-}
-
-async function runGoogleInteraction<T>(
-  run: () => Promise<T>,
-  explain?: (error: unknown) => Error | undefined,
-): Promise<T> {
   try {
-    return await run()
-  } catch (caught) {
-    const error = recoverInteractionError(caught)
+    const response = await fetch(GOOGLE_INTERACTIONS_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': getGoogleApiKey(),
+        ...(revision && { 'Api-Revision': revision }),
+      },
+      body: JSON.stringify({ ...body, store: false }),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!response.ok) {
+      const details = await response.json().catch(() => null)
+      throw createInteractionError(
+        response.status,
+        details,
+        response.statusText,
+      )
+    }
+
+    return await response.json()
+  } catch (error) {
     logger.error(
-      { error: getErrorMessage(error) },
+      { model: body.model, error: getErrorMessage(error) },
       'google_media.interaction_failed',
     )
     // The tool loop lets the model explain provider refusals in the user's language.
     throw (
-      explain?.(error) ??
+      explain(error) ??
       (error instanceof GoogleMediaInteractionError
         ? error
         : new Error('Google media generation failed', { cause: error }))
@@ -456,26 +417,18 @@ async function requestOmniVideo(
   const durationSeconds = isFramePair
     ? Math.min(options.durationSeconds, MAX_OMNI_FRAME_VIDEO_SECONDS)
     : options.durationSeconds
-  const body = await runGoogleInteraction(
-    () =>
-      postGoogleInteraction({
-        model: OMNI_VIDEO_MODEL,
-        input: [
-          ...media.map((item) => ({
-            type: item.mediaType === 'video' ? 'video' : 'image',
-            mime_type: item.mimeType,
-            data: item.buffer.toString('base64'),
-          })),
-          { type: 'text', text: options.prompt.trim() },
-        ],
-        response_format: {
-          type: 'video',
-          aspect_ratio: options.aspectRatio,
-          resolution: OMNI_VIDEO_RESOLUTION,
-          duration: `${durationSeconds}s`,
-        },
-        store: false,
-      }),
+  const body = await postGoogleInteraction(
+    {
+      model: OMNI_VIDEO_MODEL,
+      input: mediaInput(options.prompt, media),
+      response_format: {
+        type: 'video',
+        aspect_ratio: options.aspectRatio,
+        resolution: OMNI_VIDEO_RESOLUTION,
+        duration: `${durationSeconds}s`,
+      },
+    },
+    OMNI_REQUEST_TIMEOUT_MS,
     (error) => explainOmniFailure(error, hasVideoInput),
   )
 
@@ -530,36 +483,23 @@ export async function generateOmniVideo(
   }
 }
 
-/**
- * Matched on wording alone rather than on the requested id: a narrower check
- * would stop recognizing the 404 the day Google rephrases it, which breaks
- * music entirely, while a stray match only costs one extra generation call.
- */
 function explainLyriaFailure(error: unknown): Error | undefined {
+  if (!(error instanceof GoogleMediaInteractionError)) return undefined
   if (
-    error instanceof GoogleMediaInteractionError &&
     error.providerCode &&
-    GOOGLE_CONTENT_REFUSAL_CODES.has(error.providerCode)
+    LYRIA_CONTENT_REFUSAL_CODES.has(error.providerCode)
   ) {
     return new LyriaPromptRefusedError(error.reason)
   }
-  return /not found/i.test(getErrorMessage(error))
+  // Only a missing model warrants a second generation on a different model.
+  return error.status === 404 && /\bmodel\b/i.test(error.reason)
     ? new LyriaModelUnavailableError(error)
     : undefined
 }
 
-/**
- * executeToolCall kills the whole tool GOOGLE_MEDIA_TOOL_TIMEOUT_MS after its
- * first attempt, so a retry may only use what is left, minus the same slack a
- * single attempt already gets. Without this a fallback generation could finish
- * inside its own timeout and still be discarded, billed but never delivered.
- */
+/** Keep the same slack before the tool deadline across both attempts. */
 export function getLyriaRetryTimeoutMs(elapsedMs: number): number {
-  const slack = GOOGLE_MEDIA_TOOL_TIMEOUT_MS - GOOGLE_MEDIA_REQUEST_TIMEOUT_MS
-  return Math.min(
-    GOOGLE_MEDIA_REQUEST_TIMEOUT_MS,
-    GOOGLE_MEDIA_TOOL_TIMEOUT_MS - elapsedMs - slack,
-  )
+  return LYRIA_REQUEST_TIMEOUT_MS - Math.max(0, elapsedMs)
 }
 
 export async function generateLyriaMusic(options: {
@@ -568,26 +508,19 @@ export async function generateLyriaMusic(options: {
   media?: MediaBuffer[]
   timeoutMs?: number
 }): Promise<GeneratedMusic> {
-  const response = await runGoogleInteraction(
-    () =>
-      generateText({
-        model: getAiSdkGoogleProvider().interactions(options.model),
-        prompt: createPrompt(options.prompt.trim(), options.media ?? []),
-        maxRetries: 0,
-        timeout: options.timeoutMs ?? GOOGLE_MEDIA_REQUEST_TIMEOUT_MS,
-        include: { responseBody: true },
-        providerOptions: {
-          google: { store: false, responseModalities: ['audio'] },
-        },
-      }),
+  const body = await postGoogleInteraction(
+    {
+      model: options.model,
+      input: options.media?.length
+        ? mediaInput(options.prompt, options.media)
+        : options.prompt.trim(),
+    },
+    options.timeoutMs ?? LYRIA_REQUEST_TIMEOUT_MS,
     explainLyriaFailure,
+    '2026-05-20',
   )
-  const output = extractLyriaInteractionOutput(response.response.body)
+  const output = extractLyriaInteractionOutput(body)
   if (!output) throw new Error('Lyria returned no audio output')
 
-  return {
-    buffer: output.buffer,
-    mimeType: output.mimeType,
-    text: response.text?.trim() || output.text,
-  }
+  return output
 }

@@ -40,10 +40,10 @@ describe('agentSystemInstructions', () => {
       'Call generate_music_with_lyria only when the current user explicitly asks',
     )
     expect(agentSystemInstructions).toContain(
-      'Natural-language and /lyria requests always create a 30-second Clip',
+      'For natural-language and /lyria requests, ask for a clip of about 45 seconds',
     )
     expect(agentSystemInstructions).toContain(
-      'Lyria cannot continue or edit audio from a reply',
+      'This tool cannot continue or edit audio from a reply',
     )
     expect(agentSystemInstructions).toContain(
       'create a new full-length rendition from the current request and relevant visible text context',

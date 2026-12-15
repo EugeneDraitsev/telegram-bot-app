@@ -1,11 +1,10 @@
 import { getErrorMessage, logger, type MediaBuffer } from '@tg-bot/common'
 import {
-  GOOGLE_MEDIA_TOOL_TIMEOUT_MS,
   generateLyriaMusic,
   getLyriaRetryTimeoutMs,
-  LYRIA_CLIP_MODEL,
   LYRIA_FALLBACK_MODEL,
-  LYRIA_PRO_MODEL,
+  LYRIA_MODEL,
+  LYRIA_TOOL_TIMEOUT_MS,
   type LyriaModel,
   LyriaModelUnavailableError,
   LyriaPromptRefusedError,
@@ -60,27 +59,25 @@ function generateTrack(
   )
 }
 
-async function generateWithFallback(
-  model: LyriaModel,
-  prompt: string,
-  media: MediaBuffer[],
-) {
+async function generateWithFallback(prompt: string, media: MediaBuffer[]) {
+  if (media.length) return generateTrack(LYRIA_FALLBACK_MODEL, prompt, media)
+
   const startedAt = Date.now()
   try {
-    return await generateTrack(model, prompt, media)
+    return await generateTrack(LYRIA_MODEL, prompt, media)
   } catch (error) {
     if (!(error instanceof LyriaModelUnavailableError)) throw error
     const retryTimeoutMs = getLyriaRetryTimeoutMs(Date.now() - startedAt)
     if (retryTimeoutMs < MIN_LYRIA_RETRY_MS) throw error
     logger.warn(
-      { model, fallback: LYRIA_FALLBACK_MODEL, retryTimeoutMs },
+      { model: LYRIA_MODEL, fallback: LYRIA_FALLBACK_MODEL, retryTimeoutMs },
       'lyria.model_unavailable_fallback',
     )
     return generateTrack(
       LYRIA_FALLBACK_MODEL,
       prompt,
       media,
-      model,
+      LYRIA_MODEL,
       retryTimeoutMs,
     )
   }
@@ -88,12 +85,12 @@ async function generateWithFallback(
 
 export const generateMusicTool: AgentTool = {
   execution: ['after-data', 'terminal'],
-  timeoutMs: GOOGLE_MEDIA_TOOL_TIMEOUT_MS,
+  timeoutMs: LYRIA_TOOL_TIMEOUT_MS,
   declaration: {
     type: 'function',
     name: 'generate_music_with_lyria',
     description:
-      'Generate an original 30-second high-fidelity stereo music clip with Google Lyria 3.5. Call only for an explicit request to create music, a song, loop, or soundtrack. Only one generated media result can be created per request. The structured MEDIA_CONTEXT ties media_id values to source messages and visible content; select only images the user actually refers to. Do not imitate a living artist or reproduce copyrighted lyrics.',
+      'Generate original music with Google Lyria. Ask for a clip of about 45 seconds in the prompt, or a full song for /lyriapro. Call only for an explicit request to create music, a song, loop, or soundtrack. Only one generated media result can be created per request. Select only images the user refers to in MEDIA_CONTEXT. Do not imitate a living artist or reproduce copyrighted lyrics.',
     parameters: {
       type: 'object',
       properties: {
@@ -132,7 +129,6 @@ export const generateMusicTool: AgentTool = {
       const caption = getMediaCaption(args.caption)
 
       const isPro = commandName === 'lyriapro'
-      const model = isPro ? LYRIA_PRO_MODEL : LYRIA_CLIP_MODEL
       const mediaSelection = selectMediaForTool(mediaBuffers, args.mediaIds, [
         'image',
       ])
@@ -143,7 +139,7 @@ export const generateMusicTool: AgentTool = {
       claimGeneratedMedia()
       let result: Awaited<ReturnType<typeof generateTrack>>
       try {
-        result = await generateWithFallback(model, prompt, selectedMedia)
+        result = await generateWithFallback(prompt, selectedMedia)
       } catch (error) {
         if (!(error instanceof LyriaPromptRefusedError)) throw error
         releaseGeneratedMedia()
