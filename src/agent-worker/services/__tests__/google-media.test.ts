@@ -1,17 +1,12 @@
-const mockGenerateText = jest.fn()
-
-jest.mock('ai', () => ({
-  generateText: (...args: unknown[]) => mockGenerateText(...args),
-}))
-
 import { type InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
 
-import { type MediaBuffer, resetAiSdkProvidersForTests } from '@tg-bot/common'
+import type { MediaBuffer } from '@tg-bot/common'
 import {
   generateLyriaMusic,
   generateOmniVideo,
   getLyriaRetryTimeoutMs,
-  LYRIA_CLIP_MODEL,
+  LYRIA_FALLBACK_MODEL,
+  LYRIA_MODEL,
   LyriaModelUnavailableError,
   LyriaPromptRefusedError,
   OMNI_VIDEO_MODEL,
@@ -56,38 +51,23 @@ function lastInteractionRequest() {
   }
 }
 
-function generatedMusic(value: string) {
-  return {
-    files: [],
-    providerMetadata: {},
-    response: {
-      body: {
-        id: 'interaction-3',
-        model: LYRIA_CLIP_MODEL,
-        outputs: [
-          { type: 'text', text: '[Verse]\nHello' },
+function musicResponse() {
+  return Response.json({
+    status: 'completed',
+    steps: [
+      { type: 'model_output', content: [{ type: 'text', text: '[Verse]' }] },
+      {
+        type: 'model_output',
+        content: [
+          { type: 'text', text: 'Hello' },
           {
             type: 'audio',
             mime_type: 'audio/mpeg',
-            data: Buffer.from(value).toString('base64'),
+            data: Buffer.from('generated-music').toString('base64'),
           },
         ],
       },
-    },
-    text: undefined,
-  }
-}
-
-/** What the AI SDK throws for an Interactions error: its parser only knows the
- * Gemini shape, so the message is the bare status text. */
-function interactionsApiCallError(
-  statusCode: number,
-  statusText: string,
-  error: Record<string, string>,
-) {
-  return Object.assign(new Error(statusText), {
-    statusCode,
-    responseBody: JSON.stringify({ error }),
+    ],
   })
 }
 
@@ -96,14 +76,12 @@ const mockFetch = jest.fn<
   [input: string, init: RequestInit]
 >()
 
-describe('Google media through the AI SDK', () => {
+describe('Google media through the Interactions API', () => {
   let fetchSpy: ReturnType<typeof jest.spyOn>
 
   beforeEach(() => {
     process.env.GEMINI_API_KEY = 'test-key'
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY
-    resetAiSdkProvidersForTests()
-    mockGenerateText.mockReset()
     mockFetch.mockReset()
     fetchSpy = jest
       .spyOn(globalThis, 'fetch')
@@ -125,7 +103,6 @@ describe('Google media through the AI SDK', () => {
     } else {
       process.env.GOOGLE_GENERATIVE_AI_API_KEY = originalGoogleApiKey
     }
-    resetAiSdkProvidersForTests()
   })
 
   test('generates a 360p image-to-video Omni clip with native audio', async () => {
@@ -352,12 +329,42 @@ describe('Google media through the AI SDK', () => {
     expect(prepareOmniMedia([image, newestLarge], false)).toEqual([image])
   })
 
-  test('forwards selected current and history images and extracts Lyria audio', async () => {
-    mockGenerateText.mockResolvedValue(generatedMusic('generated-music'))
+  test('requests Lyria 4 on v1beta and reads audio and lyrics without a stored id', async () => {
+    mockFetch.mockResolvedValue(musicResponse())
+    const timeout = jest.spyOn(AbortSignal, 'timeout')
+    try {
+      const result = await generateLyriaMusic({
+        prompt: ' Cheerful synth pop ',
+        model: LYRIA_MODEL,
+      })
+      const request = lastInteractionRequest()
+      expect(request.url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/interactions',
+      )
+      expect(request.headers['x-goog-api-key']).toBe('test-key')
+      expect(request.headers['Api-Revision']).toBe('2026-05-20')
+      expect(request.body).toEqual({
+        model: 'lyria-4',
+        input: 'Cheerful synth pop',
+        store: false,
+      })
+      expect(timeout).toHaveBeenCalledWith(300_000)
+      expect(result).toEqual({
+        buffer: Buffer.from('generated-music'),
+        mimeType: 'audio/mpeg',
+        text: '[Verse]\n\nHello',
+      })
+    } finally {
+      timeout.mockRestore()
+    }
+  })
 
-    const result = await generateLyriaMusic({
+  test('forwards selected current and history images to Lyria 3.5', async () => {
+    mockFetch.mockResolvedValue(musicResponse())
+
+    await generateLyriaMusic({
       prompt: ' Cheerful synth pop ',
-      model: LYRIA_CLIP_MODEL,
+      model: LYRIA_FALLBACK_MODEL,
       media: [
         {
           buffer: Buffer.from('current-image'),
@@ -373,116 +380,109 @@ describe('Google media through the AI SDK', () => {
       ],
     })
 
-    expect(mockGenerateText).toHaveBeenCalledWith({
-      model: expect.objectContaining({ modelId: LYRIA_CLIP_MODEL }),
-      prompt: [
+    expect(lastInteractionRequest().body).toEqual({
+      model: 'lyria-3.5',
+      input: [
         {
-          role: 'user',
-          content: [
-            {
-              type: 'file',
-              data: Buffer.from('current-image'),
-              mediaType: 'image/png',
-            },
-            {
-              type: 'file',
-              data: Buffer.from('history-image'),
-              mediaType: 'image/jpeg',
-            },
-            { type: 'text', text: 'Cheerful synth pop' },
-          ],
+          type: 'image',
+          data: Buffer.from('current-image').toString('base64'),
+          mime_type: 'image/png',
         },
+        {
+          type: 'image',
+          data: Buffer.from('history-image').toString('base64'),
+          mime_type: 'image/jpeg',
+        },
+        { type: 'text', text: 'Cheerful synth pop' },
       ],
-      maxRetries: 0,
-      timeout: 160_000,
-      include: { responseBody: true },
-      providerOptions: {
-        google: { store: false, responseModalities: ['audio'] },
-      },
-    })
-    expect(result).toEqual({
-      buffer: Buffer.from('generated-music'),
-      mimeType: 'audio/mpeg',
-      text: '[Verse]\nHello',
+      store: false,
     })
   })
 
   test('flags a Lyria id Google has not enabled on this project', async () => {
-    mockGenerateText.mockRejectedValue(
-      interactionsApiCallError(404, 'Not Found', {
-        message:
-          "Model 'lyria-3.5-clip-preview' not found. Did you mean 'lyria-3-clip-preview'?",
-        code: 'not_found',
-      }),
+    mockFetch.mockResolvedValue(
+      Response.json(
+        { error: { message: "Model 'lyria-4' not found.", code: 'not_found' } },
+        { status: 404 },
+      ),
     )
 
     await expect(
-      generateLyriaMusic({
-        prompt: 'Cheerful synth pop',
-        model: LYRIA_CLIP_MODEL,
-      }),
+      generateLyriaMusic({ prompt: 'Cheerful synth pop', model: LYRIA_MODEL }),
     ).rejects.toBeInstanceOf(LyriaModelUnavailableError)
-    expect(mockGenerateText).toHaveBeenCalledTimes(1)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
   test('leaves a retry only the unspent part of the tool budget', () => {
-    // 170s tool cap, 160s per request: a retry starting immediately keeps the
-    // same 10s slack a single attempt has, and shrinks from there.
-    expect(getLyriaRetryTimeoutMs(0)).toBe(160_000)
-    expect(getLyriaRetryTimeoutMs(20_000)).toBe(140_000)
-    expect(getLyriaRetryTimeoutMs(130_000)).toBe(30_000)
-    expect(getLyriaRetryTimeoutMs(165_000)).toBeLessThanOrEqual(0)
+    expect(getLyriaRetryTimeoutMs(0)).toBe(300_000)
+    expect(getLyriaRetryTimeoutMs(20_000)).toBe(280_000)
+    expect(getLyriaRetryTimeoutMs(270_000)).toBe(30_000)
+    expect(getLyriaRetryTimeoutMs(305_000)).toBeLessThanOrEqual(0)
   })
 
-  test('flags a Lyria prompt that Google filter refused', async () => {
-    mockGenerateText.mockRejectedValue(
-      interactionsApiCallError(400, 'Bad Request', {
-        message:
-          'Input blocked: The prompt could not be submitted. The prompt contains sensitive words.',
-        code: 'prohibited_content',
-      }),
+  test.each([
+    'prohibited_content',
+    'content_blocked',
+    'recitation',
+    'safety',
+    'blocklist',
+  ])('reports a Lyria %s refusal for a prompt rewrite', async (code) => {
+    const message = 'Input blocked: The prompt contains sensitive words.'
+    mockFetch.mockResolvedValue(
+      Response.json({ error: { code, message } }, { status: 400 }),
     )
 
     const error = await generateLyriaMusic({
-      prompt: 'Битбокс «Вадя терминатор»',
-      model: LYRIA_CLIP_MODEL,
+      prompt: 'Cheerful synth pop',
+      model: LYRIA_MODEL,
     }).catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(LyriaPromptRefusedError)
-    expect((error as LyriaPromptRefusedError).reason).toBe(
-      'Input blocked: The prompt could not be submitted. The prompt contains sensitive words.',
-    )
-    expect(mockGenerateText).toHaveBeenCalledTimes(1)
+    expect((error as LyriaPromptRefusedError).reason).toBe(message)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
-  test('keeps the provider reason of other Lyria failures, unretried', async () => {
-    mockGenerateText.mockRejectedValue(
-      interactionsApiCallError(400, 'Bad Request', {
-        message: 'Unable to process input image.',
-        code: 'invalid_request',
-      }),
-    )
+  test.each([
+    [400, 'invalid_request', 'Unable to process input image.'],
+    [404, 'not_found', 'File not found.'],
+    [429, 'resource_exhausted', 'Quota exceeded.'],
+    [503, 'unavailable', 'Model not found in cache.'],
+  ] as const)(
+    'keeps HTTP %s failures distinct from a missing model',
+    async (status, code, message) => {
+      mockFetch.mockResolvedValue(
+        Response.json({ error: { code, message } }, { status }),
+      )
 
-    await expect(
-      generateLyriaMusic({
-        prompt: 'Cheerful synth pop',
-        model: LYRIA_CLIP_MODEL,
-      }),
-    ).rejects.toThrow(
-      'Google media generation failed (HTTP 400, invalid_request): Unable to process input image.',
-    )
-    expect(mockGenerateText).toHaveBeenCalledTimes(1)
-  })
+      await expect(
+        generateLyriaMusic({
+          prompt: 'Cheerful synth pop',
+          model: LYRIA_MODEL,
+        }),
+      ).rejects.toThrow(
+        `Google media generation failed (HTTP ${status}, ${code}): ${message}`,
+      )
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+    },
+  )
 
   test('keeps non-HTTP Lyria failures generic', async () => {
-    mockGenerateText.mockRejectedValue(new Error('socket hang up'))
+    mockFetch.mockRejectedValue(new Error('socket hang up'))
 
     await expect(
-      generateLyriaMusic({
-        prompt: 'Cheerful synth pop',
-        model: LYRIA_CLIP_MODEL,
-      }),
+      generateLyriaMusic({ prompt: 'Cheerful synth pop', model: LYRIA_MODEL }),
     ).rejects.toThrow('Google media generation failed')
+  })
+
+  test('rejects completed Lyria responses with no audio', async () => {
+    mockFetch.mockResolvedValue(
+      Response.json({ status: 'completed', steps: [] }),
+    )
+
+    await expect(
+      generateLyriaMusic({ prompt: 'Cheerful synth pop', model: LYRIA_MODEL }),
+    ).rejects.toThrow('Lyria returned no audio output')
+    expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
   test('strictly validates explicitly selected Lyria media', () => {
@@ -708,7 +708,7 @@ describe('Google media through the AI SDK', () => {
     await expect(
       generateLyriaMusic({
         prompt: 'Ambient loop',
-        model: LYRIA_CLIP_MODEL,
+        model: LYRIA_MODEL,
       }),
     ).rejects.toThrow('Google media generation failed')
 

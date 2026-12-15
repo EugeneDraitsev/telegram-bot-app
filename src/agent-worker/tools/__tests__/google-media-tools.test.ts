@@ -70,15 +70,15 @@ describe('Google media agent tools', () => {
     mockShortenOmniVideos.mockImplementation(async (media) => media)
 
     mockGetLyriaRetryTimeoutMs.mockClear()
-    mockGetLyriaRetryTimeoutMs.mockReturnValue(160_000)
+    mockGetLyriaRetryTimeoutMs.mockReturnValue(300_000)
     mockPrepareLyriaMedia.mockClear()
     mockPrepareLyriaMedia.mockImplementation((media) => media ?? [])
   })
 
-  test('uses the Google media tool timeout', () => {
+  test('allows longer music generation without changing the video budget', () => {
     // The video tool also budgets for trimming a long input clip.
     expect(generateVideoTool.timeoutMs).toBe(230_000)
-    expect(generateMusicTool.timeoutMs).toBe(170_000)
+    expect(generateMusicTool.timeoutMs).toBe(310_000)
   })
 
   test('uses current media but not history media by default', async () => {
@@ -271,7 +271,7 @@ describe('Google media agent tools', () => {
     )
   })
 
-  test('keeps Pro restricted to the explicit /lyriapro command', async () => {
+  test('delivers /lyriapro as a Lyria 4 song with optional lyrics', async () => {
     const responses = await runWithToolContext(
       message,
       [requestImage, historyImage],
@@ -281,6 +281,7 @@ describe('Google media agent tools', () => {
           title: 'Город после полуночи',
           caption: 'Меланхоличный синти-поп о ночном городе.',
           includeLyrics: true,
+          mediaIds: [],
         })
         return getCollectedResponses()
       },
@@ -290,8 +291,8 @@ describe('Google media agent tools', () => {
 
     expect(mockGenerateLyriaMusic).toHaveBeenCalledWith({
       prompt: 'A full synth-pop song',
-      model: 'lyria-3.5-pro-preview',
-      media: [requestImage],
+      model: 'lyria-4',
+      media: [],
     })
     expect(responses).toEqual([
       expect.objectContaining({
@@ -306,7 +307,7 @@ describe('Google media agent tools', () => {
     ])
   })
 
-  test('always uses the 30-second Clip model for agentic requests', async () => {
+  test('uses Lyria 4 and voice delivery for chat requests regardless of a mode argument', async () => {
     const responses = await runWithToolContext(message, [], async () => {
       await generateMusicTool.execute({
         prompt: 'A full-length multi-section synth-pop song',
@@ -319,7 +320,7 @@ describe('Google media agent tools', () => {
 
     expect(mockGenerateLyriaMusic).toHaveBeenCalledWith({
       prompt: 'A full-length multi-section synth-pop song',
-      model: 'lyria-3.5-clip-preview',
+      model: 'lyria-4',
       media: [],
     })
     expect(responses).toEqual([
@@ -330,6 +331,43 @@ describe('Google media agent tools', () => {
       }),
     ])
   })
+
+  test('uses Lyria 4 for /lyria without selecting history images by default', async () => {
+    await runWithToolContext(
+      message,
+      [historyImage],
+      () => generateMusicTool.execute({ prompt: 'A 45-second piano clip' }),
+      undefined,
+      'lyria',
+    )
+    expect(mockGenerateLyriaMusic).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'lyria-4', media: [] }),
+    )
+  })
+
+  test.each(['lyria', 'lyriapro'])(
+    'sends images directly to Lyria 3.5 for /%s without a duplicate fallback',
+    async (command) => {
+      mockGenerateLyriaMusic.mockRejectedValueOnce(lyriaUnavailable())
+      await expect(
+        runWithToolContext(
+          message,
+          [requestImage, historyImage],
+          () =>
+            generateMusicTool.execute({
+              prompt: 'Music for the older image',
+              mediaIds: [2],
+            }),
+          undefined,
+          command,
+        ),
+      ).rejects.toThrow('Lyria model is not available')
+      expect(mockGenerateLyriaMusic).toHaveBeenCalledTimes(1)
+      expect(mockGenerateLyriaMusic).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'lyria-3.5', media: [historyImage] }),
+      )
+    },
+  )
 
   test('bills a fallback generation to the model that actually ran', async () => {
     mockTimedCall.mockClear()
@@ -358,7 +396,7 @@ describe('Google media agent tools', () => {
 
     expect(mockGenerateLyriaMusic).toHaveBeenCalledTimes(2)
     expect(mockGenerateLyriaMusic.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({ model: 'lyria-3.5-clip-preview' }),
+      expect.objectContaining({ model: 'lyria-4' }),
     )
     expect(mockGenerateLyriaMusic.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({ model: 'lyria-3.5' }),
@@ -368,10 +406,10 @@ describe('Google media agent tools', () => {
       .map(([options]) => options as Record<string, unknown>)
       .filter((options) => options.name === 'music_generation')
     expect(modelCalls).toEqual([
-      expect.objectContaining({ model: 'google/lyria-3.5-clip-preview' }),
+      expect.objectContaining({ model: 'google/lyria-4' }),
       expect.objectContaining({
         model: 'google/lyria-3.5',
-        fallbackFrom: 'google/lyria-3.5-clip-preview',
+        fallbackFrom: 'google/lyria-4',
       }),
     ])
     expect(modelCalls[0]?.fallbackFrom).toBeUndefined()
