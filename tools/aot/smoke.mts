@@ -1,6 +1,27 @@
+import { $ } from 'bun'
 import assert from 'node:assert/strict'
 
 import { checkQueues, checkReplies, fixture, updates } from './commands.js'
+
+const standalone = process.argv.includes('--standalone')
+async function compile(entry: string, program: string, binary = program) {
+  const output = standalone
+    ? `.layers/aot/standalone/${binary}`
+    : `.layers/aot/${program}.aot`
+  const mode = standalone ? '--trim' : '--no-compile-runtime'
+  await $`${process.execPath} compile ${mode} --outfile ${output} ${entry}`
+  const suffix = process.platform === 'win32' ? '.exe' : ''
+  return standalone
+    ? ['./' + output + suffix]
+    : [process.execPath, '--aot-program-file', output]
+}
+
+const webhookCmd = await compile(
+  'tools/aot/runtime.mts',
+  'handler',
+  'bootstrap',
+)
+const replyCmd = await compile('tools/aot/reply-smoke.ts', 'reply')
 
 // No bot API calls, queue writes or real credentials. Exercise warm reuse too.
 function webhook(update: unknown) {
@@ -76,12 +97,7 @@ const env = {
 }
 // The uncompiled Sharp handler uses the same loopback DynamoDB endpoint.
 Object.assign(process.env, env)
-function run(name: 'handler' | 'reply', jobs?: string[]) {
-  const file = name === 'handler' ? 'bootstrap' : name
-  const suffix = process.platform === 'win32' ? '.exe' : ''
-  const cmd = process.argv.includes('--standalone')
-    ? ['./.layers/aot/standalone/' + file + suffix]
-    : [process.execPath, '--aot-program-file', '.layers/aot/' + name + '.aot']
+function run(cmd: string[], jobs?: string[]) {
   return Bun.spawn(cmd, {
     env,
     stdin: jobs ? Buffer.from(JSON.stringify(jobs)) : 'ignore',
@@ -90,7 +106,7 @@ function run(name: 'handler' | 'reply', jobs?: string[]) {
     timeout: 30000,
   })
 }
-const worker = run('handler')
+const worker = run(webhookCmd)
 try {
   await Promise.race([done.promise, worker.exited])
   assert.deepEqual(
@@ -106,7 +122,7 @@ try {
     ],
   )
   worker.kill()
-  const reply = run('reply', checkQueues())
+  const reply = run(replyCmd, checkQueues())
   assert.equal(await reply.exited, 0)
   checkReplies()
 } finally {

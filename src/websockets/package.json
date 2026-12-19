@@ -1,10 +1,10 @@
 {
   "name": "@tg-bot/websockets",
   "version": "1.0.0",
-  "license": "MIT",
+  "private": true,
   "sideEffects": false,
   "dependencies": {
-    "@aws-sdk/client-apigatewaymanagementapi": "^3.1177.0",
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1194.0",
     "@tg-bot/common": "workspace:*"
   }
 }
