@@ -3,6 +3,7 @@ import { mock, spyOn } from 'bun:test'
 import type { Context, SQSEvent } from 'aws-lambda'
 
 import * as agent from '../agent'
+import * as pending from '../agent/pending-replies'
 import * as common from '@tg-bot/common'
 import * as redisClient from '@tg-bot/common/upstash/client'
 
@@ -98,6 +99,40 @@ test('only the internal answer queue can reuse the gated context and it has a se
     expect(set.mock.calls.map((call) => call[0])).toContain(
       'agent-worker:message:123:10',
     )
+  } finally {
+    process.env = original
+  }
+})
+
+test('opens the stripped command before handing it to the answer queue', async () => {
+  const original = process.env
+  process.env = {
+    ...original,
+    ANSWER_WORKER_QUEUE_URL: 'https://sqs/answers',
+    IS_OFFLINE: 'false',
+  }
+  try {
+    const message = { message_id: 10, chat: { id: 123 }, text: 'BTC' }
+    const opened = spyOn(pending, 'openReply').mockResolvedValue(undefined)
+    const queued = spyOn(common, 'enqueueAnswerWorker').mockResolvedValue({
+      $metadata: {},
+    })
+    const run = spyOn(agent, 'runAgenticLoop')
+    const record = {
+      ...event.Records[0],
+      body: JSON.stringify({ message, commandName: 'q' }),
+    }
+    expect(await worker({ Records: [record] }, context)).toEqual({
+      batchItemFailures: [],
+    })
+    expect(opened).toHaveBeenCalledWith(message, 'q')
+    expect(opened.mock.invocationCallOrder[0]).toBeLessThan(
+      queued.mock.invocationCallOrder[0],
+    )
+    expect(queued).toHaveBeenCalledWith(
+      expect.objectContaining({ message, commandName: 'q' }),
+    )
+    expect(run).not.toHaveBeenCalled()
   } finally {
     process.env = original
   }

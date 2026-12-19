@@ -114,6 +114,7 @@ export const processAgentWorker = async (
           !answering && !isOffline() && !!process.env.ANSWER_WORKER_QUEUE_URL
         if (route && (commandName || bypassReplyGate)) {
           // Commands still run the full safety and dynamic command flow there.
+          await openReply(message, commandName)
           await enqueueAnswerWorker({ message, commandName, bypassReplyGate })
           return
         }

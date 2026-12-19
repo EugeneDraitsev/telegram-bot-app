@@ -202,7 +202,9 @@ export async function runAgenticLoop(
   let stopTyping: (() => void) | undefined
   let stopThinkingDraft: (() => void) | undefined
   let delivered = false
-  let updates: ReturnType<typeof followReply>
+  // The FIFO router already opened queued commands. Own cleanup even on
+  // a safety refusal, media failure or early dynamic-command return.
+  let updates = bypassReplyGate ? followReply(incomingMessage) : undefined
   let handingOff = false
   const onDelivered = () => {
     delivered = true
@@ -329,7 +331,7 @@ export async function runAgenticLoop(
 
       if (!options.accepted)
         await openReply(incomingMessage, options.commandName)
-      updates = followReply(incomingMessage)
+      updates ??= followReply(incomingMessage)
       void api
         .setMessageReaction?.(chatId, message.message_id, [
           { type: 'emoji', emoji: AGENT_REACTION },

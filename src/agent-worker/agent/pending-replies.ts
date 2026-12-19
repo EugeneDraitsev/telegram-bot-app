@@ -187,6 +187,10 @@ export async function appendUpdate({ key, reply, update }: Candidate) {
   return saved === 1
 }
 
+// A draft can be revised. Forced synthesis gets one pass with all remaining
+// updates and must stop accepting more before that pass starts.
+export type UpdateReadMode = 'poll' | 'close-if-current' | 'close'
+
 export function followReply(message: Message) {
   const key = scope(message)
   const redis = getRedisClient()
@@ -195,23 +199,30 @@ export function followReply(message: Message) {
   let consumed = 0
   let closed = false
   return {
-    async read(final: boolean) {
+    async read(mode: UpdateReadMode) {
       if (closed) return []
-      const reply = await redis.eval<[string, number], PendingReply | null>(
+      const reply = await redis.eval<
+        [string, UpdateReadMode, number],
+        PendingReply | null
+      >(
         `local value = redis.call("HGET", KEYS[1], ARGV[1])
-         if value and #cjson.decode(value).updates == tonumber(ARGV[2]) then
+         if value and (ARGV[2] == "close" or
+           (ARGV[2] == "close-if-current" and #cjson.decode(value).updates == tonumber(ARGV[3]))) then
            redis.call("HDEL", KEYS[1], ARGV[1])
          end
          return value`,
         [key],
-        [id, final ? consumed : -1],
+        [id, mode, consumed],
       )
       const updates =
         reply?.updates
           .slice(consumed)
           .map((u, i) => describeUpdate(reply, u, consumed + i)) ?? []
       consumed += updates.length
-      closed = !reply || (final && !updates.length)
+      closed =
+        !reply ||
+        mode === 'close' ||
+        (mode === 'close-if-current' && !updates.length)
       return updates
     },
     async close() {

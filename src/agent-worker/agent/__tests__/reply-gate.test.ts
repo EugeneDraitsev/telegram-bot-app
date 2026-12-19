@@ -442,8 +442,8 @@ describe('shouldEngageWithMessage', () => {
     expect(request(1).body.questions.append_1.instructions).toEqual(
       request().body.questions[3].instructions,
     )
-    expect(await followReply(first)!.read(false)).toHaveLength(1)
-    expect(await followReply(second)!.read(false)).toEqual([])
+    expect(await followReply(first)!.read('poll')).toHaveLength(1)
+    expect(await followReply(second)!.read('poll')).toEqual([])
   })
 
   test('screens edits in the same request and never uses an unsafe or refused revision', async () => {
@@ -477,7 +477,7 @@ describe('shouldEngageWithMessage', () => {
     expect(
       request().body.questions.map((q: { name: string }) => q.name),
     ).toEqual(['cyber_abuse', 'should_replace'])
-    expect(await followReply(original)!.read(false)).toEqual([])
+    expect(await followReply(original)!.read('poll')).toEqual([])
   })
 
   test('distinguishes a reply to a captionless photo from a standalone message', async () => {

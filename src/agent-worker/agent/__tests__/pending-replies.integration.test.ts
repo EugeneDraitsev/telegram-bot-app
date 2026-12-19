@@ -4,6 +4,7 @@ import type { Message } from 'grammy/types'
 
 import * as tools from '../../tools'
 import { runAgenticLoop } from '../agentic-loop'
+import * as commandSafety from '../command-safety'
 import * as decisions from '../decisions'
 import * as delivery from '../delivery'
 import { CHAT_ROLE } from '../models'
@@ -186,10 +187,110 @@ describe('pending Telegram replies', () => {
     ])
   })
 
+  test.each(['time', 'iterations', 'model failure'])(
+    'closes before forced synthesis after exhausting %s and incorporates any unread edits',
+    async (reason) => {
+      let now = Date.now()
+      spyOn(Date, 'now').mockImplementation(() => now)
+      await openReply(rate)
+      const [late] = await findPendingReplies(other('цена в долларах'))
+      const text = 'Бот какой курс эфира'
+      const edit = async () => {
+        const [candidate] = await findPendingReplies({ ...rate, text }, 101)
+        return appendUpdate(candidate)
+      }
+      const execute = mock(async () => {
+        if (reason === 'time') {
+          now += CHAT_ROLE.toolLoopBudgetMs
+          await edit()
+        }
+        return 'data'
+      })
+      spyOn(tools, 'getAgentTools').mockResolvedValue([tool('lookup', execute)])
+      const rounds = reason === 'iterations' ? CHAT_ROLE.maxToolIterations : 1
+      const model = mockModel(
+        ...Array.from({ length: rounds }, (_, i) => ({
+          toolCalls: [toolCall(String(i), 'lookup')],
+        })),
+      )
+      if (reason === 'model failure')
+        model.mockImplementationOnce(async () => {
+          await edit()
+          throw new Error('model unavailable')
+        })
+      let lateAccepted: boolean | undefined
+      model.mockImplementationOnce(async () => {
+        lateAccepted = await appendUpdate(late)
+        return createModelResult({ text: 'final' })
+      })
+      await generate(rate)
+      const [params, options] = model.mock.calls.at(-1)!
+      expect(options.metricName).toBe('finalize')
+      expect(params.toolChoice).toBe('none')
+      expect(execute).toHaveBeenCalledTimes(rounds)
+      if (reason !== 'iterations')
+        expect(JSON.stringify(params.messages)).toContain(text)
+      expect(lateAccepted).toBe(false)
+      expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  test('a nonterminal search result closes the reply before writing the caption', async () => {
+    await openReply(player)
+    const [late] = await findPendingReplies(other('уточнение'))
+    const search = mock(async () => ({
+      result: 'image',
+      responses: [
+        { type: 'image' as const, url: 'https://example.com/image.jpg' },
+      ],
+    }))
+    spyOn(tools, 'getAgentTools').mockResolvedValue([
+      tool('search_image', search),
+    ])
+    let lateAccepted: boolean | undefined
+    mockModel({
+      toolCalls: [toolCall('1', 'search_image')],
+    }).mockImplementationOnce(async () => {
+      lateAccepted = await appendUpdate(late)
+      return createModelResult({ text: 'caption' })
+    })
+    await generate(player)
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(lateAccepted).toBe(false)
+    expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([true, false])(
+    'keeps edits on queued commands and closes them after the safety decision (allowed=%s)',
+    async (allowed) => {
+      await openReply(rate, 'q')
+      const text = 'Какой курс эфира'
+      spyOn(decisions, 'requestDecisions').mockResolvedValue(scores(1, []))
+      expect(await classify({ ...rate, text: '/q ' + text }, 101)).toBe(false)
+      const safety = spyOn(
+        commandSafety,
+        'checkCommandSafety',
+      ).mockResolvedValue(
+        allowed
+          ? { allowed, cyberRisk: 0, reason: 'safe' }
+          : { allowed, cyberRisk: 1, reason: 'cyber_abuse' },
+      )
+      const model = mockModel('ETH')
+      await runAgenticLoop(rate, createApi(), undefined, undefined, {
+        commandName: 'q',
+      })
+      expect(safety).toHaveBeenCalledTimes(1)
+      expect(model).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      if (allowed)
+        expect(JSON.stringify(model.mock.calls[0][0].messages)).toContain(text)
+      expect(await findPendingReplies(other('detail'))).toEqual([])
+    },
+  )
+
   test('a late decision cannot recreate a closed task or start a second reply', async () => {
     await openReply(player)
     spyOn(decisions, 'requestDecisions').mockImplementation(async () => {
-      await followReply(player)!.read(true)
+      await followReply(player)!.read('close-if-current')
       return scores(0.98, [0.99])
     })
     expect(await classify(other('или барса'))).toBe(false)
@@ -272,7 +373,7 @@ describe('pending Telegram replies', () => {
     expect(
       JSON.parse(decide.mock.calls[4][0].input).pendingReplies,
     ).toHaveLength(1)
-    expect(await followReply(player)!.read(false)).toEqual([
+    expect(await followReply(player)!.read('poll')).toEqual([
       expect.objectContaining({
         sourceMessageId: 17,
         addedText: detail.text!,
@@ -280,7 +381,7 @@ describe('pending Telegram replies', () => {
         kind: 'clarification',
       }),
     ])
-    expect(await followReply(rate)!.read(false)).toEqual([])
+    expect(await followReply(rate)!.read('poll')).toEqual([])
   })
   test.each([1, 2, 3])(
     'adds two rounds per accepted update and at most four for %i attempts',

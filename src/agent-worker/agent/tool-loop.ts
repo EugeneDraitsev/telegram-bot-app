@@ -14,7 +14,7 @@ import type {
 import { MAX_SERIAL_TOOL_CALLS_PER_ROUND, TOOL_CALL_TIMEOUT_MS } from './config'
 import { generateModelWithRetry, type ModelCallResult } from './model-call'
 import type { ChatRole, ModelChoice } from './models'
-import type { RequestUpdate } from './pending-replies'
+import type { RequestUpdate, UpdateReadMode } from './pending-replies'
 import { extractErrorInfo, withTimeout } from './utils'
 import type { MetricStatus } from '@tg-bot/common'
 import { logger, recordMetric } from '@tg-bot/common'
@@ -230,24 +230,22 @@ export async function runToolLoop(
   ) => Promise<ModelMessage | undefined>,
   /** Epoch ms by which every model and tool call must stop. */
   workerDeadline = Number.POSITIVE_INFINITY,
-  readUpdates?: (final: boolean) => Promise<RequestUpdate[]>,
+  readUpdates?: (mode: UpdateReadMode) => Promise<RequestUpdate[]>,
 ): Promise<ToolLoopResult | undefined> {
   let finalText = ''
   const toolResults: ToolExecutionResult[] = []
   const deadline = Math.min(workerDeadline, Date.now() + role.toolLoopBudgetMs)
   let iterationLimit = role.maxToolIterations
-  async function applyUpdates(final: boolean) {
-    if (
-      !readUpdates ||
-      Date.now() >= deadline ||
-      toolResults.some((r) => r.responses?.length)
-    )
-      return false
-    const updates = await readUpdates(final).catch(() => {
+  async function applyUpdates(mode: UpdateReadMode) {
+    if (!readUpdates || Date.now() >= workerDeadline) return false
+    // The soft deadline only limits new tool rounds. Final synthesis can
+    // still incorporate an update received while the last tool was running.
+    if (mode === 'poll' && Date.now() >= deadline) return false
+    const updates = await readUpdates(mode).catch(() => {
       logger.warn({ chatId }, 'reply_update.read_failed')
       return []
     })
-    if (!updates.length || Date.now() >= deadline) return false
+    if (!updates.length) return false
     for (const update of updates) {
       input.push({
         role: 'user',
@@ -272,7 +270,7 @@ export async function runToolLoop(
   // back to, so later iterations retry the fallback itself.
   let fallback: ModelChoice | undefined = role.fallback
 
-  await applyUpdates(false)
+  await applyUpdates('poll')
   for (let iteration = 0; iteration < iterationLimit; iteration++) {
     if (iteration > 0 && Date.now() >= deadline) {
       logger.warn(
@@ -342,7 +340,7 @@ export async function runToolLoop(
     )
     // Text alongside tool calls is interim, even if the next model call fails.
     if (functionCalls.length === 0) {
-      if (await applyUpdates(true)) continue
+      if (await applyUpdates('close-if-current')) continue
       finalText = response.text.trim()
       break
     }
@@ -365,7 +363,7 @@ export async function runToolLoop(
           hasExecutionPolicy(c, toolByName, 'terminal') ||
           hasExecutionPolicy(c, toolByName, 'after-data'),
       ) &&
-      (await applyUpdates(true))
+      (await applyUpdates('close-if-current'))
     )
       continue
 
@@ -447,7 +445,11 @@ export async function runToolLoop(
         'loop.selected_history_media_attached',
       )
     }
-    await applyUpdates(false)
+    // Search and dynamic tools can also return an attachment. Seal the
+    // request before the model writes the accompanying text.
+    await applyUpdates(
+      executionResults.some((r) => r.responses?.length) ? 'close' : 'poll',
+    )
   }
 
   // Force a final synthesis pass without tools when the loop stopped before the
@@ -458,6 +460,7 @@ export async function runToolLoop(
     toolResultsUnread ||
     (!finalText && !toolResults.some((r) => r.responses?.length))
   ) {
+    await applyUpdates('close')
     try {
       const finalizeResult = await generateModelWithRetry(
         {

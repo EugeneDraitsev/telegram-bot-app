@@ -31,16 +31,20 @@ export function mockPendingReplies() {
     async eval(
       _script: string,
       [key]: string[],
-      [id, arg]: [string, string | number],
+      [id, arg, consumed]: [string, string, number?],
     ) {
       const fields = values.get(key)
       const reply = fields?.[id]
-      if (typeof arg === 'string') {
+      if (consumed === undefined) {
         if (!fields || !reply) return 0
         fields[id] = JSON.parse(arg)
         return 1
       }
-      if (reply?.updates.length === arg) await this.hdel(key, id)
+      if (
+        arg === 'close' ||
+        (arg === 'close-if-current' && reply?.updates.length === consumed)
+      )
+        await this.hdel(key, id)
       return structuredClone(reply ?? null)
     },
   }
