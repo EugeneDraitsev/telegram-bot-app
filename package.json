@@ -9,8 +9,9 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "start": "sls offline start --stage local",
-    "build": "bun run prepare:layers && sls package",
+    "start": "bun run aot:compile && sls offline start --stage local",
+    "aot:compile": "bun --no-env-file compile --trim --external sharp --aot-allow-code-from-disk --outfile .layers/aot/standalone/bootstrap tools/aot/runtime.mts",
+    "build": "bun run prepare:lambda && sls package",
     "tsc": "tsc --noEmit",
     "test": "bun test",
     "eval:command-safety": "bun tools/evaluate-command-safety.mts",
@@ -21,15 +22,12 @@
     "lint": "bun lint --max-warnings 0 ./src ./tools",
     "fmt": "bun fmt ./src ./tools",
     "check": "bun run lint && bun run fmt --check",
-    "aot:smoke": "bun --no-env-file tools/aot/smoke.mts",
-    "aot:standalone": "bun --no-env-file tools/aot/smoke.mts --standalone",
-    "aot:package": "bun run aot:smoke && bun run aot:standalone && bash tools/aot/package.sh",
-    "aot:benchmark": "bun tools/aot/benchmark.mts",
+    "aot:smoke": "bun run aot:compile && bun --no-env-file tools/aot/smoke.mts",
     "logs": "sls logs -f telegram-bot -t",
     "diagram": "bun tools/render-diagrams.mts",
     "validate:deployment-config": "bun tools/validate-deployment-config.mts",
-    "deploy": "bun run validate:deployment-config && bun run prepare:layers && bun tools/deploy.mts",
-    "prepare:layers": "bun tools/prepare-sharp-layer.mts && bun tools/prepare-ffmpeg-layer.mts"
+    "deploy": "bun run validate:deployment-config && bun run prepare:lambda && bun tools/deploy.mts",
+    "prepare:lambda": "bun tools/prepare-sharp-layer.mts && bun tools/prepare-ffmpeg-layer.mts && bun --no-env-file tools/aot/package.mts"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.165",

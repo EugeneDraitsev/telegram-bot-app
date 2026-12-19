@@ -4,7 +4,10 @@ import assert from 'node:assert/strict'
 
 import type { Context, SQSEvent } from 'aws-lambda'
 
+import scheduler from '../../src/telegram-bot/currency-scheduler'
 import telegramReplyWorker from '../../src/telegram-bot/telegram-reply-worker'
+import trimVideo from '../../src/video-trimmer'
+import { runFfmpeg } from '@tg-bot/common'
 
 function provider({ hostname, pathname }: URL) {
   switch (hostname) {
@@ -53,13 +56,41 @@ function provider({ hostname, pathname }: URL) {
 async function run() {
   const endpoint = process.env.AWS_ENDPOINT_URL!
   assert.equal(new URL(endpoint).hostname, '127.0.0.1')
+  let scheduled = false
+  let photoSent = false
   const original = globalThis.fetch
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
       if (url.origin === endpoint) return original(input, init)
-      if (url.hostname === 'api.telegram.org')
+      if (url.hostname === 'api.telegram.org') {
+        if (url.pathname.endsWith('/getFile'))
+          return Response.json({ result: { file_path: 'video/test.mp4' } })
+        if (url.pathname.endsWith('/video/test.mp4')) {
+          const video = await runFfmpeg([
+            '-v',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            'testsrc2=s=64x64:r=5:d=1',
+            '-c:v',
+            'libx264',
+            '-movflags',
+            'frag_keyframe+empty_moov',
+            '-f',
+            'mp4',
+            'pipe:1',
+          ])
+          return new Response(new Uint8Array(video))
+        }
+        if (scheduled) {
+          assert.equal(url.pathname, '/bot1:sample/sendPhoto')
+          photoSent = true
+          return Response.json({ ok: true, result: { message_id: 1 } })
+        }
         return original(endpoint + url.pathname, init)
+      }
       return Response.json(provider(url))
     },
     original,
@@ -74,6 +105,20 @@ async function run() {
     )
     assert.deepEqual(result, { batchItemFailures: [] })
   }
+  scheduled = true
+  await scheduler()
+  assert.ok(photoSent)
+  const video = await trimVideo({ fileId: 'sample' })
+  assert.equal(
+    video.statusCode,
+    200,
+    video.statusCode === 200 ? '' : video.body,
+  )
+  assert.equal(
+    Buffer.from(video.body, 'base64').toString('ascii', 4, 8),
+    'ftyp',
+  )
+  console.log('Verified scheduled photo and FFmpeg MP4 output')
 }
 
 void run().catch((error) => {

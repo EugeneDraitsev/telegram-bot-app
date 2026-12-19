@@ -8,12 +8,18 @@ config:
 flowchart TB
   TG@{ icon: "logos:telegram", label: "Telegram", h: 44 }
   ADMIN@{ icon: "logos:aws-api-gateway", label: "Admin API<br/>Telegram login", h: 38 }
-  BOT@{ icon: "logos:aws-lambda", label: "Webhook<br/>verify and route", h: 40 }
+  BOT@{ icon: "logos:aws-lambda", label: "Webhook<br/>Bun AOT · ARM64", h: 40 }
   CFG@{ icon: "logos:aws-dynamodb", label: "AI access<br/>owner + chat admin", h: 36 }
   Q@{ icon: "logos:aws-sqs", label: "Three FIFO queues<br/>with dead letters", h: 40 }
-  W@{ icon: "logos:aws-lambda", label: "Activity · Reply · Agent<br/>Node.js 24 · ARM64", h: 44 }
+  W@{ icon: "logos:aws-lambda", label: "Activity · Reply · Agent<br/>Bun AOT · ARM64", h: 44 }
   CRON@{ icon: "logos:aws-eventbridge", label: "Currency digest<br/>weekdays at 09:00<br/>and 17:00 UTC", h: 36 }
-  AI["AI and APIs<br/>chat · search"]:::ext
+  AI["AI and APIs"]:::ext
+  OPENAI@{ icon: "simple-icons:openai", label: "OpenAI", h: 36 }
+  ANTHROPIC@{ icon: "logos:claude-icon", label: "Anthropic", h: 36 }
+  GEMINI@{ icon: "simple-icons:googlegemini", label: "Gemini", h: 36 }
+  BRAVE@{ icon: "logos:brave", label: "Brave", h: 36 }
+  YOUTUBE@{ icon: "logos:youtube-icon", label: "YouTube", h: 36 }
+  GIF@{ icon: "simple-icons:giphy", label: "GIPHY", h: 36 }
   REDIS@{ icon: "logos:redis", label: "Upstash Redis<br/>leases · memory<br/>history · metrics", h: 36 }
   DDB@{ icon: "logos:aws-dynamodb", label: "DynamoDB<br/>events · counts<br/>subscriptions", h: 36 }
   MEDIA@{ icon: "logos:aws-lambda", label: "Sharp · FFmpeg<br/>charts · video", h: 36 }
@@ -28,6 +34,7 @@ flowchart TB
   W <--> REDIS & DDB & AI
   W <--> MEDIA
   W ==> OUT
+  AI --- OPENAI & ANTHROPIC & GEMINI & BRAVE & YOUTUBE & GIF
   DDB <--> UI
   CRON ==> OUT
 

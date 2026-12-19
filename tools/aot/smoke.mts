@@ -2,26 +2,11 @@ import { $ } from 'bun'
 import assert from 'node:assert/strict'
 
 import { checkQueues, checkReplies, fixture, updates } from './commands.js'
+import { invoke } from './offline.js'
 
-const standalone = process.argv.includes('--standalone')
-async function compile(entry: string, program: string, binary = program) {
-  const output = standalone
-    ? `.layers/aot/standalone/${binary}`
-    : `.layers/aot/${program}.aot`
-  const mode = standalone ? '--trim' : '--no-compile-runtime'
-  await $`${process.execPath} compile ${mode} --outfile ${output} ${entry}`
-  const suffix = process.platform === 'win32' ? '.exe' : ''
-  return standalone
-    ? ['./' + output + suffix]
-    : [process.execPath, '--aot-program-file', output]
-}
-
-const webhookCmd = await compile(
-  'tools/aot/runtime.mts',
-  'handler',
-  'bootstrap',
-)
-const replyCmd = await compile('tools/aot/reply-smoke.ts', 'reply')
+const suffix = process.platform === 'win32' ? '.exe' : ''
+const webhookCmd = ['./.layers/aot/standalone/bootstrap' + suffix]
+const replyCmd = ['./.layers/aot/standalone/reply' + suffix]
 
 // No bot API calls, queue writes or real credentials. Exercise warm reuse too.
 function webhook(update: unknown) {
@@ -45,9 +30,10 @@ const done = Promise.withResolvers<void>()
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
-  async fetch(request) {
+  async fetch(request): Promise<Response> {
     const path = new URL(request.url).pathname
-    if (!path.startsWith('/2018-06-01/runtime/')) return fixture(request, path)
+    if (!path.startsWith('/2018-06-01/runtime/'))
+      return fixture(request, path, (event) => call('sharp-renderer', event))
     if (path === '/2018-06-01/runtime/invocation/next') {
       // The runtime long-polls until the test shuts it down.
       if (index >= input.length) return new Promise<Response>(() => {})
@@ -72,6 +58,16 @@ const server = Bun.serve({
 })
 const endpoint = 'http://127.0.0.1:' + server.port
 const env = {
+  PATH: process.env.PATH,
+  TEMP: process.env.TEMP,
+  TMP: process.env.TMP,
+  FFMPEG_PATH: process.env.FFMPEG_PATH,
+  WEBSOCKET_CONNECTIONS_TABLE_NAME: 'connections',
+  WEBSOCKET_CONNECTIONS_CHAT_ID_INDEX_NAME: 'by-chat',
+  WEBSOCKET_BROADCAST_ENDPOINT: 'example.invalid',
+  WEBSOCKET_BROADCAST_FUNCTION_NAME: 'broadcast',
+  NODE_PATH: process.env.NODE_PATH || process.cwd() + '/node_modules',
+  _HANDLER: 'telegram-bot',
   AWS_ENDPOINT_URL: endpoint,
   AWS_ACCESS_KEY_ID: 'sample',
   AWS_SECRET_ACCESS_KEY: 'sample',
@@ -95,15 +91,79 @@ const env = {
   TOKEN: '1:sample',
   SystemRoot: process.env.SystemRoot,
 }
-// The uncompiled Sharp handler uses the same loopback DynamoDB endpoint.
-Object.assign(process.env, env)
+process.env.STATISTICS_ACCESS_SECRET = env.STATISTICS_ACCESS_SECRET
+
+function call(name: string, event: unknown) {
+  return invoke(
+    name,
+    event,
+    {
+      awsRequestId: crypto.randomUUID(),
+      getRemainingTimeInMillis: () => 15000,
+    },
+    env,
+  )
+}
+async function checkHandlers() {
+  assert.partialDeepStrictEqual(
+    await call('telegram-admin-api', {
+      httpMethod: 'GET',
+      path: '/chats',
+      headers: {},
+    }),
+    { statusCode: 401 },
+  )
+  const requestContext = {
+    connectionId: 'test',
+    domainName: 'example.invalid',
+    stage: 'test',
+  }
+  for (const name of ['websocket-connect', 'websocket-disconnect']) {
+    assert.deepEqual(await call(name, { requestContext }), {
+      statusCode: 200,
+      body: '',
+    })
+  }
+  assert.partialDeepStrictEqual(
+    await call('websocket-stats', { requestContext, body: '{}' }),
+    { statusCode: 400 },
+  )
+  assert.equal(
+    await call('websocket-broadcast-stats', { chatId: '-123' }),
+    null,
+  )
+  assert.partialDeepStrictEqual(await call('video-trimmer', {}), {
+    statusCode: 400,
+  })
+  const batch = (job: unknown) => ({
+    Records: [{ messageId: '123', body: JSON.stringify(job) }],
+  })
+  const success = { batchItemFailures: [] }
+  const { message } = updates[0]
+  assert.deepEqual(
+    await call('telegram-activity-worker', batch({ message })),
+    success,
+  )
+  assert.deepEqual(
+    await call(
+      'telegram-agent-worker',
+      batch({ message: { ...message, chat: { ...message.chat, id: -999 } } }),
+    ),
+    success,
+  )
+  assert.deepEqual(
+    await call('telegram-reply-worker', { Records: [] }),
+    success,
+  )
+  console.log('Verified admin, WebSocket, media validation and SQS workers')
+}
 function run(cmd: string[], jobs?: string[]) {
   return Bun.spawn(cmd, {
     env,
     stdin: jobs ? Buffer.from(JSON.stringify(jobs)) : 'ignore',
     stdout: 'inherit',
     stderr: 'inherit',
-    timeout: 30000,
+    timeout: 90000,
   })
 }
 const worker = run(webhookCmd)
@@ -122,6 +182,8 @@ try {
     ],
   )
   worker.kill()
+  await checkHandlers()
+  await $`${process.execPath} compile --trim --outfile .layers/aot/standalone/reply tools/aot/reply-smoke.ts`
   const reply = run(replyCmd, checkQueues())
   assert.equal(await reply.exited, 0)
   checkReplies()

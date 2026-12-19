@@ -47,6 +47,23 @@ const timeout = (name: string) => functions[name].timeout ?? provider.timeout
 const workers = ['Reply', 'Agent', 'Activity']
 
 describe('Lambda configuration', () => {
+  test('keeps the Offline adapter local and selects the matching AOT handler for every Lambda', () => {
+    const { params } = yaml('serverless.yml') as {
+      params: Record<string, unknown>
+    }
+    expect(params).toMatchObject({
+      default: { runtime: 'provided.al2023' },
+      local: { runtime: 'nodejs24.x', handler: 'tools/aot/offline.handler' },
+    })
+    expect(provider).toMatchObject({
+      runtime: '${param:runtime}',
+      architecture: 'arm64',
+    })
+    for (const [name, fn] of Object.entries(functions)) {
+      expect(fn).toMatchObject({ handler: "${param:handler, '" + name + "'}" })
+    }
+  })
+
   test('supplies the shared configuration and requires an explicit owner', () => {
     expect(provider).toMatchObject({
       versionFunctions: false,

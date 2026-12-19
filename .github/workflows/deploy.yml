@@ -16,12 +16,14 @@ permissions:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+
+      - run: bun install --frozen-lockfile
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -31,7 +33,6 @@ jobs:
 
       - run: aws sts get-caller-identity
 
-      - run: bun install --frozen-lockfile
       - run: bun run audit
       - run: bun run check
       - run: bun run tsc

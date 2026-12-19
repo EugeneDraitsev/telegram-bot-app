@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 
 import { verifyStatisticsAccessToken } from '../../src/common/utils/statistics-access.utils'
-import render from '../../src/sharp-renderer'
 import { AGENT_COMMANDS } from '../../src/telegram-bot/agent'
 import {
   REPLY_COMMANDS,
@@ -270,6 +269,9 @@ function redis([operation, key, value, ...args]: string[]) {
           }),
         ],
       }
+    case 'zadd':
+    case 'expire':
+      return { result: 1 }
     case 'zremrangebyscore':
       return { result: 0 }
     default:
@@ -284,7 +286,11 @@ const user = {
   username: { S: 'sampleuser' },
   optedOut: { BOOL: false },
 }
-export async function fixture(request: Request, path: string) {
+export async function fixture(
+  request: Request,
+  path: string,
+  render: (event: unknown) => Promise<unknown>,
+) {
   const target = request.headers.get('x-amz-target')
   if (path.startsWith('/bot1:sample/'))
     return telegram(request, path.split('/').at(-1)!)
@@ -307,6 +313,12 @@ export async function fixture(request: Request, path: string) {
       MessageId: MessageDeduplicationId,
       MD5OfMessageBody: createHash('md5').update(MessageBody).digest('hex'),
     })
+  }
+  if (body.TableName === 'connections')
+    return Response.json({ Items: [], Count: 0 })
+  if (target?.endsWith('.TransactWriteItems')) {
+    assert.equal(body.TransactItems[0].Put.Item.chatId.S, '-123')
+    return Response.json({})
   }
   if (target?.endsWith('.GetItem'))
     return Response.json({
@@ -333,7 +345,7 @@ export async function fixture(request: Request, path: string) {
     })
   }
   if (path.endsWith('/functions/renderer/invocations')) {
-    if (['/s@sample_bot', '/x 2'].includes(expected[calls].message.text))
+    if (['/s@sample_bot', '/x 2'].includes(expected[calls]?.message.text))
       return Response.json({ statusCode: 500 })
     if (body.currencySections)
       assert.ok(
