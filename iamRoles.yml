@@ -142,6 +142,16 @@ Resources:
                   - Fn::GetAtt:
                       - TelegramAgentWorkerQueue
                       - Arn
+                  - Fn::GetAtt:
+                      - TelegramAnswerWorkerQueue
+                      - Arn
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource:
+                  - Fn::GetAtt:
+                      - TelegramAnswerWorkerQueue
+                      - Arn
               - Effect: Allow
                 Action:
                   - dynamodb:GetItem

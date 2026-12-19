@@ -1,21 +1,35 @@
 import type { Context as LambdaContext, Handler, SQSEvent } from 'aws-lambda'
 import type { Context } from 'grammy/web'
 
-import type { AgentPayload } from '../telegram-bot/agent'
-import { REPLY_GATE_ROLE, resolveAgentChatRole, runAgenticLoop } from './agent'
+import type { AgentEditPayload, AgentPayload } from '../telegram-bot/agent'
+import {
+  type AnswerContext,
+  historyPreview,
+  loadAgentHistory,
+  REPLY_GATE_ROLE,
+  resolveAgentChatRole,
+  runAgenticLoop,
+  shouldEngageWithMessage,
+} from './agent'
+import { openReply } from './agent/pending-replies'
 import {
   type BotIdentity,
   createBot,
+  enqueueAnswerWorker,
   getMediaGroupMessages,
   getMessageLogMeta,
+  getMessageText,
   getMultimodalMediaData,
   handleSqsWorkerEvent,
   isAgenticChatEnabled,
+  isOffline,
   logger,
   runIdempotentWorkerTask,
 } from '@tg-bot/common'
 
 const bot = createBot()
+type WorkerPayload =
+  (AgentPayload & { accepted?: AnswerContext }) | AgentEditPayload
 
 async function resolveBotInfo(): Promise<BotIdentity | undefined> {
   try {
@@ -28,17 +42,19 @@ async function resolveBotInfo(): Promise<BotIdentity | undefined> {
 }
 
 export const processAgentWorker = async (
-  event: AgentPayload,
+  event: WorkerPayload,
   context: LambdaContext,
+  answering = false,
 ) => {
   const startedAt = Date.now()
+  const { message, bypassReplyGate, commandName }: AgentPayload =
+    'editedMessage' in event ? { message: event.editedMessage } : event
+  const editUpdateId = 'editedMessage' in event ? event.editUpdateId : undefined
   const chatModel = resolveAgentChatRole(
-    event?.commandName,
-    event?.message?.chat?.type,
+    commandName,
+    message?.chat?.type,
   ).primary
   try {
-    const { message, bypassReplyGate, commandName } = event
-
     if (!message?.chat?.id) {
       logger.error(
         {
@@ -62,9 +78,13 @@ export const processAgentWorker = async (
     }
 
     const result = await runIdempotentWorkerTask({
-      namespace: 'agent-worker',
+      namespace: answering
+        ? 'agent-answer'
+        : editUpdateId !== undefined
+          ? 'agent-edit'
+          : 'agent-worker',
       chatId: message.chat.id,
-      messageId: message.message_id,
+      messageId: editUpdateId ?? message.message_id,
       ownerToken: context.awsRequestId,
       task: async () => {
         const job = {
@@ -78,6 +98,26 @@ export const processAgentWorker = async (
 
         const effectiveBotInfo = await resolveBotInfo()
 
+        if (editUpdateId !== undefined) {
+          await shouldEngageWithMessage({
+            message,
+            editUpdateId,
+            botInfo: effectiveBotInfo,
+            textContent: getMessageText(message),
+            hasMedia: !!message.caption,
+            recentHistory: historyPreview(await loadAgentHistory(message), 10),
+          })
+          return
+        }
+
+        const route =
+          !answering && !isOffline() && !!process.env.ANSWER_WORKER_QUEUE_URL
+        if (route && (commandName || bypassReplyGate)) {
+          // Commands still run the full safety and dynamic command flow there.
+          await enqueueAnswerWorker({ message, commandName, bypassReplyGate })
+          return
+        }
+
         const ctx = {
           message,
           chat: message.chat,
@@ -89,6 +129,14 @@ export const processAgentWorker = async (
         await runAgenticLoop(message, bot.api, undefined, effectiveBotInfo, {
           bypassReplyGate,
           commandName,
+          accepted:
+            answering && 'accepted' in event ? event.accepted : undefined,
+          enqueueAnswer: route
+            ? async (accepted) => {
+                await openReply(message)
+                await enqueueAnswerWorker({ message, accepted })
+              }
+            : undefined,
           invocationDeadline: Date.now() + context.getRemainingTimeInMillis(),
           loadMedia: async () => {
             const extraMessages = await getMediaGroupMessages(ctx)
@@ -116,12 +164,12 @@ export const processAgentWorker = async (
   } catch (error) {
     logger.error(
       {
-        ...(event.message ? getMessageLogMeta(event.message) : {}),
+        ...(message ? getMessageLogMeta(message) : {}),
         model: chatModel.label,
         reasoningEffort: chatModel.reasoningEffort,
         replyGateModel: REPLY_GATE_ROLE.primary.label,
         durationMs: Date.now() - startedAt,
-        commandName: event.commandName,
+        commandName,
         error,
       },
       'worker.failed',
@@ -130,7 +178,22 @@ export const processAgentWorker = async (
   }
 }
 
-const agentWorker = (event: AgentPayload | SQSEvent, context: LambdaContext) =>
-  handleSqsWorkerEvent('agent', event, context, processAgentWorker)
+const agentWorker = (
+  event: WorkerPayload | SQSEvent,
+  context: LambdaContext,
+) => {
+  // Only the internal answer queue can carry a pre-approved context.
+  const name = process.env.ANSWER_WORKER_QUEUE_NAME
+  const answering =
+    !!name &&
+    'Records' in event &&
+    !!event.Records[0]?.eventSourceARN?.endsWith(':' + name)
+  return handleSqsWorkerEvent(
+    answering ? 'answer' : 'agent',
+    event,
+    context,
+    (job, ctx) => processAgentWorker(job, ctx, answering),
+  )
+}
 
-export default agentWorker satisfies Handler<AgentPayload | SQSEvent>
+export default agentWorker satisfies Handler<WorkerPayload | SQSEvent>

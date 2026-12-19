@@ -58,6 +58,75 @@ beforeEach(() => {
 
 afterEach(() => mock.restore())
 
+test('only the internal answer queue can reuse the gated context and it has a separate lease', async () => {
+  const original = process.env
+  process.env = {
+    ...original,
+    ANSWER_WORKER_QUEUE_NAME: 'answers',
+    ANSWER_WORKER_QUEUE_URL: 'https://sqs/answers',
+    IS_OFFLINE: 'false',
+  }
+  try {
+    const accepted = { rawHistory: [], chatMemory: '', memoryBlock: 'approved' }
+    const message = { message_id: 10, chat: { id: 123 }, text: 'hi' }
+    const queued = spyOn(common, 'enqueueAnswerWorker').mockResolvedValue({
+      $metadata: {},
+    })
+    const run = spyOn(agent, 'runAgenticLoop').mockImplementation(
+      async (_message, _api, _media, _bot, options) => {
+        if (options?.enqueueAnswer) await options.enqueueAnswer(accepted)
+      },
+    )
+    for (const queue of ['agent.fifo', 'answers']) {
+      const record = {
+        ...event.Records[0],
+        eventSourceARN: 'arn:aws:sqs:eu-central-1:123:' + queue,
+        body: JSON.stringify({ message, accepted }),
+      }
+      expect(await worker({ Records: [record] }, context)).toEqual({
+        batchItemFailures: [],
+      })
+    }
+    expect(queued).toHaveBeenCalledTimes(1)
+    expect(queued).toHaveBeenCalledWith({ message, accepted })
+    expect(run.mock.calls[0][4]?.accepted).toBeUndefined()
+    expect(run.mock.calls[1][4]?.accepted).toEqual(accepted)
+    expect(run.mock.calls[1][4]?.enqueueAnswer).toBeUndefined()
+    expect(set.mock.calls.map((call) => call[0])).toContain(
+      'agent-answer:message:123:10',
+    )
+    expect(set.mock.calls.map((call) => call[0])).toContain(
+      'agent-worker:message:123:10',
+    )
+  } finally {
+    process.env = original
+  }
+})
+
+test('edits never execute a command or start a new agent loop', async () => {
+  spyOn(agent, 'loadAgentHistory').mockResolvedValue([])
+  const gate = spyOn(agent, 'shouldEngageWithMessage').mockResolvedValue(false)
+  const run = spyOn(agent, 'runAgenticLoop').mockResolvedValue(undefined)
+  const editedMessage = {
+    message_id: 10,
+    date: 10,
+    chat: { id: 123, type: 'group', title: 'group' },
+    text: '/q ETH',
+  }
+  const item = {
+    ...event.Records[0],
+    body: JSON.stringify({ editedMessage, editUpdateId: 1234 }),
+  }
+  expect(await worker({ Records: [item] }, context)).toEqual({
+    batchItemFailures: [],
+  })
+  expect(gate).toHaveBeenCalledWith(
+    expect.objectContaining({ message: editedMessage, editUpdateId: 1234 }),
+  )
+  expect(set.mock.calls[0][0]).toBe('agent-edit:message:123:1234')
+  expect(run).not.toHaveBeenCalled()
+})
+
 test('retries an undelivered loop failure and releases the lease without completing it', async () => {
   spyOn(agent, 'runAgenticLoop').mockRejectedValue(
     new Error('no response delivered'),

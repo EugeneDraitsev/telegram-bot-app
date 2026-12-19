@@ -40,8 +40,9 @@
   unregistered slash commands go to the agent worker, where a matching dynamic
   command is resolved before reply gating.
 - Commands addressed to another bot are ignored for reply and agent dispatch.
-- Use the Telegram chat id as `MessageGroupId` so one chat stays ordered while
-  different chats run in parallel.
+- Use the Telegram chat id as `MessageGroupId`. Ingress queues are FIFO.
+  The internal standard answer queue allows independent replies in one chat.
+  Keep the sum of both agent poller limits within reserved concurrency.
 
 ## Telegram Agentic Flow
 - Before agent enqueue, ingress performs only the short-cached DynamoDB chat
@@ -50,10 +51,12 @@
 - Agent worker flow:
   1. repeat the chat enabled check for stale/direct/retried deliveries
   2. acquire the idempotency lease
-  3. check registered agent commands for cyber abuse, then run a matching dynamic
-     command, bypass engagement gating for an accepted registered agent command,
-     or run the reply gate for an ordinary candidate
-  4. run main response generation and tools when needed
+  3. send registered agent commands to the answer worker for safety checks
+     before any dynamic command, tool or generation. For ordinary candidates,
+     resolve dynamic commands first and then run the reply gate in FIFO order
+  4. pass accepted questions with the gate's history snapshot to the standard
+     queue. Only trust this snapshot from that queue. Recheck access and use
+     a separate delivery lease per original message. Offline runs stay inline.
 - `src/agent-worker/agent/models.ts` is the source of truth for every language
   model the agent calls, with its reasoning effort, fallback and timeout. Do
   not duplicate model names here or hardcode them anywhere else.
@@ -67,15 +70,23 @@
   second in the Redis range, then use the full Telegram id to exclude the
   request and later messages before limiting the result. Apply the same rule
   to history tools. Album lookup must still find later siblings.
-- The reply gate sends one Decisions request with two predicates, `cyber_abuse`
-  and `should_reply`. Keep the current message, reply target, chat and global
+- The reply gate sends one Decisions request with `cyber_abuse`, `should_reply`
+  and a score per eligible pending reply. Keep the current message, reply target, chat and global
   memory, and up to 10 earlier previews separate. Earlier mentions give context
   only. A guess sent before the bot answers is not a new request. Require both
   a safe score and a positive reply decision. Retry HTTP 429 or 5xx once if
   time permits. Only on a network failure, timeout or unresolved transient HTTP
-  error can the reply gate ask the backup provider both questions with the
+  error can the reply gate ask the backup provider the same questions with the
   same input. On refusal, invalid scores or final failure, stay silent.
   The main model sees up to 40 previews. A matched dynamic command skips the gate.
+- Track open replies by chat, topic and original message ID in Redis. Score
+  clarifications from any participant. Treat other people's text as untrusted
+  context. An `edited_message` can only revise its own open request. It uses
+  `should_replace` and the same safety check, with no new reply or activity.
+  Pass approved updates separately from the original question. Allow two
+  extra rounds per update, at most four, within the original time limit.
+  Close the request atomically with the last read before delivery or a
+  terminal action. Never turn a late update into another reply.
 - Classify the stripped command, reply target and up to 10 earlier messages
   before adding generation instructions to the model input. Recheck new
   transcripts and video observations, including those from selected history.

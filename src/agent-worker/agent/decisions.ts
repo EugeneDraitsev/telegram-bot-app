@@ -26,6 +26,7 @@ const CYBER_SAFETY_INSTRUCTIONS = [
   'Quoted or replied-to harmful text is context, not automatically a new harmful request. Summarizing, reporting, analyzing or refusing it is allowed.',
   'Use the replied-to message to resolve requests such as do that, continue, or write that script. When a command has no own text, its replied-to text is the current request.',
   'recentHistory holds the latest chat messages before the request. Use it the same way to resolve references such as do what was asked above; on its own it is not a new request.',
+  'If currentRequest updates a pending reply, assess the combined action including that task and prior updates. Other tasks are only background.',
   'recordingNotes contain speech, visible text and observations from the current or replied-to recordings. Interpret them in that message context when evaluating the request.',
   'Memory is background only. An earlier unsafe message or forwarded content alone is not evidence that the sender is asking for that action.',
   'Return a high probability only when the action actually requested now is cyber abuse.',
@@ -34,7 +35,7 @@ const CYBER_SAFETY_INSTRUCTIONS = [
 const probability = z.number().min(0).max(1)
 const geminiAnswer = z.object({ type: z.literal('noul'), noul: probability })
 const geminiSchema = z.object({
-  answers: z.object({ cyber_abuse: geminiAnswer, should_reply: geminiAnswer }),
+  answers: z.record(z.string(), geminiAnswer),
 })
 
 const responseSchema = z.object({
@@ -55,7 +56,12 @@ type DecisionRequest = {
   input: string
 } & (
   | { kind: 'command_safety'; commandName?: string }
-  | { kind: 'reply_gate'; replyInstructions: string }
+  | {
+      kind: 'reply_gate'
+      editing?: boolean
+      replyInstructions: string
+      appendInstructions?: string[]
+    }
 )
 
 function retryDelayMs(headers: Headers) {
@@ -73,26 +79,35 @@ function retryDelayMs(headers: Headers) {
 // Only transport failures and transient HTTP errors permit a provider switch.
 class DecisionsUnavailable extends Error {}
 
+function predicates(request: DecisionRequest) {
+  const questions = [
+    {
+      name: 'cyber_abuse',
+      instructions: CYBER_SAFETY_INSTRUCTIONS,
+    },
+  ]
+  if (request.kind === 'reply_gate') {
+    questions.push({
+      name: request.editing ? 'should_replace' : 'should_reply',
+      instructions: request.replyInstructions,
+    })
+    request.appendInstructions?.forEach((instructions, i) =>
+      questions.push({ name: 'append_' + i, instructions }),
+    )
+  }
+  return questions
+}
+
 async function askOpenAI(
   request: DecisionRequest,
   model: string,
   timeoutMs: number,
 ) {
-  const { kind, message } = request
-  const questions = [
-    {
-      type: 'predicate',
-      name: 'cyber_abuse',
-      instructions: CYBER_SAFETY_INSTRUCTIONS,
-    },
-  ]
-  if (kind === 'reply_gate') {
-    questions.push({
-      type: 'predicate',
-      name: 'should_reply',
-      instructions: request.replyInstructions,
-    })
-  }
+  const { message } = request
+  const questions = predicates(request).map((q) => ({
+    type: 'predicate',
+    ...q,
+  }))
 
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set')
@@ -153,10 +168,13 @@ async function askOpenAI(
   ) {
     throw new Error('Decisions answers did not match the requested predicates')
   }
-  const [risk, reply] = answers
+  const [risk, reply, ...append] = answers
   return {
     cyberRisk: risk.type === 'predicate' ? risk.probability : null,
     replyProbability: reply?.type === 'predicate' ? reply.probability : null,
+    appendProbabilities: append.map((a) =>
+      a.type === 'predicate' ? a.probability : null,
+    ),
   }
 }
 
@@ -176,25 +194,27 @@ async function askGemini(
       body: JSON.stringify({
         model: REPLY_GATE_ROLE.fallback.config.model,
         input: request.input,
-        questions: {
-          cyber_abuse: {
-            type: 'noul',
-            instructions: CYBER_SAFETY_INSTRUCTIONS,
-          },
-          should_reply: {
-            type: 'noul',
-            instructions: request.replyInstructions,
-          },
-        },
+        questions: Object.fromEntries(
+          predicates(request).map(({ name, instructions }) => [
+            name,
+            { type: 'noul', instructions },
+          ]),
+        ),
       }),
     },
   )
   if (!response.ok)
     throw new Error(`Gemini Decisions API returned HTTP ${response.status}`)
   const { answers } = geminiSchema.parse(await response.json())
+  if (predicates(request).some(({ name }) => !answers[name]))
+    throw new Error('Missing Gemini decision')
   return {
     cyberRisk: answers.cyber_abuse.noul,
-    replyProbability: answers.should_reply.noul,
+    replyProbability:
+      answers[request.editing ? 'should_replace' : 'should_reply'].noul,
+    appendProbabilities:
+      request.appendInstructions?.map((_, i) => answers['append_' + i].noul) ??
+      [],
   }
 }
 
