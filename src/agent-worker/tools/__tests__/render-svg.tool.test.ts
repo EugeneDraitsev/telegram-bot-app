@@ -1,4 +1,6 @@
 import { type InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
 import { getCollectedResponses, runWithToolContext } from '../context'
@@ -14,9 +16,9 @@ const TEST_MESSAGE = {
 const mockLambdaSend = (
   implementation: (this: LambdaClient, command: InvokeCommand) => unknown,
 ) =>
-  jest
-    .spyOn(LambdaClient.prototype, 'send')
-    .mockImplementation(implementation as unknown as LambdaSend)
+  spyOn(LambdaClient.prototype, 'send').mockImplementation(
+    implementation as unknown as LambdaSend,
+  )
 
 const executeTool = (args: Record<string, unknown>) =>
   runWithToolContext(TEST_MESSAGE, undefined, async () => {
@@ -31,7 +33,7 @@ describe('renderSvgTool', () => {
 
   afterEach(() => {
     delete process.env.SHARP_RENDERER_FUNCTION_NAME
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('renders svg through sharp renderer and collects image response', async () => {
@@ -76,7 +78,7 @@ describe('renderSvgTool', () => {
   })
 
   test('rejects empty svg before invoking renderer', async () => {
-    const sendSpy = jest.spyOn(LambdaClient.prototype, 'send')
+    const sendSpy = spyOn(LambdaClient.prototype, 'send')
 
     await expect(executeTool({ svg: '   ' })).rejects.toThrow(
       'Error rendering SVG: svg cannot be empty',

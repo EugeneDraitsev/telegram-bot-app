@@ -1,14 +1,5 @@
 import { InputFile } from 'grammy/web'
 
-import {
-  cleanModelMessage,
-  formatTelegramMarkdownV2,
-  isTelegramReplyTargetMissingError,
-  logger,
-  normalizeTelegramMarkdown,
-  sendRichMessageWithFallback,
-  trySendWidget,
-} from '@tg-bot/common'
 import type {
   AgentResponse,
   AnimationResponse,
@@ -22,6 +13,15 @@ import type {
   WidgetResponse,
 } from '../types'
 import { MAX_CAPTION_LENGTH, MAX_TEXT_LENGTH } from './config'
+import {
+  cleanModelMessage,
+  formatTelegramMarkdownV2,
+  isTelegramReplyTargetMissingError,
+  logger,
+  normalizeTelegramMarkdown,
+  sendRichMessageWithFallback,
+  trySendWidget,
+} from '@tg-bot/common'
 
 interface DeliveryParams {
   api: TelegramApi
@@ -55,10 +55,7 @@ const PRIMARY_MEDIA_ORDER = [
 const BUFFERED_MEDIA_ORDER = ['video', 'audio', 'animation', 'image'] as const
 
 type BufferedMediaResponse =
-  | ImageResponse
-  | VideoResponse
-  | AudioResponse
-  | AnimationResponse
+  ImageResponse | VideoResponse | AudioResponse | AnimationResponse
 
 function hasBuffer(response: BufferedMediaResponse | null): boolean {
   return Boolean(response?.buffer)

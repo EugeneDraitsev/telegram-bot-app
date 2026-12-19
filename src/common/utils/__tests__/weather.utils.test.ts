@@ -1,10 +1,10 @@
-import type { WeatherData } from '../../types'
 import {
   buildHourlyForecast,
   buildThreeDayForecast,
   formatWeatherText,
   getWindDirection,
 } from '..'
+import type { WeatherData } from '../../types'
 import type { OpenWeatherForecastItem } from '../weather.utils'
 
 const makeWeatherData = (

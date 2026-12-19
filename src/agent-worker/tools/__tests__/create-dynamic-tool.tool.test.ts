@@ -1,16 +1,18 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Api } from 'grammy'
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { runWithToolContext } from '../context'
 import { createDynamicToolTool } from '../create-dynamic-tool.tool'
 import { getBaseAgentTools } from '../index'
+import * as common from '@tg-bot/common'
 
-const mockedGetDynamicToolsRawByScope = jest.spyOn(
+const mockedGetDynamicToolsRawByScope = spyOn(
   common,
   'getDynamicToolsRawByScope',
 )
-const mockedSaveDynamicToolsRaw = jest.spyOn(common, 'saveDynamicToolsRaw')
+const mockedSaveDynamicToolsRaw = spyOn(common, 'saveDynamicToolsRaw')
 
 describe('createDynamicToolTool', () => {
   beforeEach(() => {
@@ -336,7 +338,7 @@ describe('createDynamicToolTool', () => {
 
   test('rejects persistent command changes from regular group members', async () => {
     const memberApi = {
-      getChatMember: jest.fn().mockResolvedValue({ status: 'member' }),
+      getChatMember: mock().mockResolvedValue({ status: 'member' }),
     } as unknown as Pick<Api, 'getChatMember'>
 
     await expect(

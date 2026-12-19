@@ -7,13 +7,13 @@
 
 import type { Chat } from 'grammy/types'
 
+import { getToolSafetyIdentifier } from '../tools/context'
 import {
   type AiModelConfig,
   type AiReasoningEffort,
   formatAiModelConfig,
   getAiSdkProviderOptions,
 } from '@tg-bot/common'
-import { getToolSafetyIdentifier } from '../tools/context'
 
 /** A model together with the reasoning effort it is called with. */
 export interface ModelChoice {

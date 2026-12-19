@@ -1,29 +1,6 @@
 import type { ModelMessage, UserModelMessage } from 'ai'
 import type { Message } from 'grammy/types'
 
-import type { MediaBuffer, MediaMessageContext } from '@tg-bot/common'
-import {
-  AGENT_REACTION,
-  type BotIdentity,
-  cleanModelMessage,
-  collectMediaFileRefs,
-  DEFAULT_AGENT_HISTORY_LIMIT,
-  formatHistoryForDisplay,
-  getChatMemory,
-  getCommandMediaRefs,
-  getGlobalMemory,
-  getMessageContextText,
-  getMessageLogMeta,
-  getMessageMediaRefs,
-  getMessageText,
-  type getMultimodalMediaData,
-  getRecentRawHistory,
-  isPermanentTelegramError,
-  isTelegramReplyTargetMissingError,
-  logger,
-  startThinkingRichDraftIndicator,
-  startTypingIndicator,
-} from '@tg-bot/common'
 import { isAgentCommand } from '../../telegram-bot/agent'
 import { prepareAgentCommandMessage } from '../commands'
 import { inspectRecording } from '../services/recording-understanding'
@@ -50,6 +27,29 @@ import { shouldEngageWithMessage } from './reply-gate'
 import { agentSystemInstructions } from './system-instructions'
 import { extractFallbackTextFromToolResults, runToolLoop } from './tool-loop'
 import { extractErrorInfo, withTimeout } from './utils'
+import type { MediaBuffer, MediaMessageContext } from '@tg-bot/common'
+import {
+  AGENT_REACTION,
+  type BotIdentity,
+  cleanModelMessage,
+  collectMediaFileRefs,
+  DEFAULT_AGENT_HISTORY_LIMIT,
+  formatHistoryForDisplay,
+  getChatMemory,
+  getCommandMediaRefs,
+  getGlobalMemory,
+  getMessageContextText,
+  getMessageLogMeta,
+  getMessageMediaRefs,
+  getMessageText,
+  type getMultimodalMediaData,
+  getRecentRawHistory,
+  isPermanentTelegramError,
+  isTelegramReplyTargetMissingError,
+  logger,
+  startThinkingRichDraftIndicator,
+  startTypingIndicator,
+} from '@tg-bot/common'
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -395,7 +395,7 @@ export async function runAgenticLoop(
   // Direct/retried deliveries may omit the ingress routing flag.
   const bypassReplyGate = Boolean(
     options.bypassReplyGate ||
-      (options.commandName && isAgentCommand(options.commandName)),
+    (options.commandName && isAgentCommand(options.commandName)),
   )
   const startedAt = Date.now()
   const chatId = message.chat?.id

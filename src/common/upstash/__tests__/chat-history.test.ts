@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
 import * as configuration from '../../aws/dynamo'
@@ -11,21 +13,19 @@ import {
 } from '../chat-history'
 import * as client from '../client'
 
-const mockZrange = jest.fn()
-const mockZadd = jest.fn()
-const mockZremrangebyscore = jest.fn()
-const mockExpire = jest.fn()
+const mockZrange = mock()
+const mockZadd = mock()
+const mockZremrangebyscore = mock()
+const mockExpire = mock()
 
-const mockGetRedisClient = jest
-  .spyOn(client, 'getRedisClient')
-  .mockReturnValue({
-    zrange: mockZrange,
-    zadd: mockZadd,
-    zremrangebyscore: mockZremrangebyscore,
-    expire: mockExpire,
-  } as unknown as ReturnType<typeof client.getRedisClient>)
+const mockGetRedisClient = spyOn(client, 'getRedisClient').mockReturnValue({
+  zrange: mockZrange,
+  zadd: mockZadd,
+  zremrangebyscore: mockZremrangebyscore,
+  expire: mockExpire,
+} as unknown as ReturnType<typeof client.getRedisClient>)
 
-const mockIsAiAllowedChat = jest.spyOn(configuration, 'isAiAllowedChat')
+const mockIsAiAllowedChat = spyOn(configuration, 'isAiAllowedChat')
 
 function createMessage(
   messageId: number,
@@ -258,9 +258,7 @@ describe('saveMessage', () => {
   })
 
   test('adds every message but runs retention maintenance only once per hour', async () => {
-    const dateNowSpy = jest
-      .spyOn(Date, 'now')
-      .mockReturnValue(1_800_000_000_000)
+    const dateNowSpy = spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
     const firstMessage = createMessage(1)
     const secondMessage = createMessage(2)
 
@@ -306,9 +304,7 @@ describe('saveMessage', () => {
   test('replaying a message keeps its original place in history', async () => {
     const message = createMessage(5)
 
-    const dateNowSpy = jest
-      .spyOn(Date, 'now')
-      .mockReturnValue(1_800_000_000_000)
+    const dateNowSpy = spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
     await saveMessage(message, 777)
     dateNowSpy.mockReturnValue(1_800_000_999_000)
     await saveMessage(message, 777)

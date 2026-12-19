@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import * as client from '../client'
 import {
   chatMemoryKey,
@@ -9,10 +11,10 @@ import {
   setChatMemory,
 } from '../memory'
 
-const mockGet = jest.fn()
-const mockSet = jest.fn()
+const mockGet = mock()
+const mockSet = mock()
 
-jest.spyOn(client, 'getRedisClient').mockReturnValue({
+spyOn(client, 'getRedisClient').mockReturnValue({
   get: mockGet,
   set: mockSet,
 } as unknown as ReturnType<typeof client.getRedisClient>)
@@ -47,7 +49,7 @@ describe('getChatMemory', () => {
   })
 
   test('should return empty string on error', async () => {
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const consoleSpy = spyOn(console, 'error').mockImplementation(() => {})
     mockGet.mockRejectedValue(new Error('redis down'))
     expect(await getChatMemory(123)).toBe('')
     consoleSpy.mockRestore()
@@ -102,7 +104,7 @@ describe('setChatMemory', () => {
   })
 
   test('should return false on redis error', async () => {
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const consoleSpy = spyOn(console, 'error').mockImplementation(() => {})
     mockSet.mockRejectedValue(new Error('redis down'))
     expect(await setChatMemory(456, 'content')).toBe(false)
     consoleSpy.mockRestore()
@@ -123,7 +125,7 @@ describe('getGlobalMemory', () => {
   })
 
   test('should return empty string on error', async () => {
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const consoleSpy = spyOn(console, 'error').mockImplementation(() => {})
     mockGet.mockRejectedValue(new Error('redis down'))
     expect(await getGlobalMemory()).toBe('')
     consoleSpy.mockRestore()
@@ -141,7 +143,7 @@ describe('getGlobalMemory', () => {
 
 describe('no redis client', () => {
   beforeEach(() => {
-    jest.spyOn(client, 'getRedisClient').mockReturnValue(null)
+    spyOn(client, 'getRedisClient').mockReturnValue(null)
   })
 
   test('getChatMemory returns empty string', async () => {

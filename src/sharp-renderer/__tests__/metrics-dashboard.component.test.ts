@@ -1,11 +1,11 @@
 import sharp from 'sharp'
 
+import { getMetricsDashboardSvg } from '../metrics-dashboard.component'
 import {
   buildMetricsReport,
   formatMetricsReport,
   type MetricEntry,
 } from '@tg-bot/common'
-import { getMetricsDashboardSvg } from '../metrics-dashboard.component'
 
 const NOW = Date.UTC(2026, 6, 30, 12)
 

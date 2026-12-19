@@ -1,22 +1,22 @@
 import { webhookCallback } from 'grammy/web'
+
 import type { APIGatewayProxyHandler } from 'aws-lambda'
 import type { Message } from 'grammy/types'
 
-import { createBot, enqueueActivityWorker, logger } from '@tg-bot/common'
-import {
-  type CommandRegistry,
-  getRegisteredCommandName,
-} from './command-registry'
+import { getRegisteredCommandName } from './command-registry'
 import {
   respondToWebhookDispatch,
   waitForIngressDispatch,
 } from './ingress-dispatch'
-import { getIncomingMessage, setupAllCommands } from './setup-commands'
+import {
+  commandRegistry,
+  getIncomingMessage,
+  setupIngressDispatch,
+} from './setup-commands'
 import { hasValidTelegramWebhookSecret } from './webhook-auth'
+import { createBot, enqueueActivityWorker, logger } from '@tg-bot/common'
 
 const bot = createBot({ saveHistory: false })
-
-let commandRegistry: CommandRegistry = new Set<string>()
 
 async function forwardActivity(message: Message, botUsername?: string) {
   const commandName = getRegisteredCommandName(
@@ -52,8 +52,7 @@ bot.use(async (ctx, next) => {
   ])
 })
 
-// Setup all commands with deferred mode (durable SQS jobs)
-commandRegistry = setupAllCommands(bot, true)
+setupIngressDispatch(bot)
 
 // Deployments seed botInfo. Bound the getMe fallback for unconfigured bots
 // because grammY runs initialization before its webhook timeout.
@@ -62,7 +61,7 @@ const handleUpdate = webhookCallback(bot, 'aws-lambda-async', {
   timeoutMilliseconds: 7_000,
 })
 
-const telegramBotHandler: APIGatewayProxyHandler = async (event, context) => {
+export const telegramBotHandler = (async (event, context) => {
   if (
     !hasValidTelegramWebhookSecret(
       event.headers,
@@ -89,6 +88,6 @@ const telegramBotHandler: APIGatewayProxyHandler = async (event, context) => {
     },
     (error) => logger.error({ error }, 'Bot handler error'),
   )
-}
+}) satisfies APIGatewayProxyHandler
 
 export default telegramBotHandler

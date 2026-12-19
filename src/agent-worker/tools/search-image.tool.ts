@@ -2,9 +2,9 @@
  * Tool for searching images on the web
  */
 
-import { getErrorMessage, searchImage } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { getErrorMessage, searchImage } from '@tg-bot/common'
 
 export const searchImageTool: AgentTool = {
   declaration: {

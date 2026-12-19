@@ -1,11 +1,12 @@
 import type { Bot } from 'grammy/web'
 
-import { getCommandData, searchImage } from '@tg-bot/common'
+import { commands, translations } from '../reply-command-names'
 import { translate } from './translate'
 import { searchYoutube } from './youtube'
+import { getCommandData, searchImage } from '@tg-bot/common'
 
 const setupGoogleCommands = (bot: Bot) => {
-  bot.command('g', async (ctx) => {
+  bot.command(commands.image, async (ctx) => {
     const { text, replyId } = getCommandData(ctx.message)
     try {
       const { url, thumbnailUrl } = await searchImage(text)
@@ -33,7 +34,7 @@ const setupGoogleCommands = (bot: Bot) => {
     }
   })
 
-  bot.command('v', async (ctx) => {
+  bot.command(commands.video, async (ctx) => {
     const { text, replyId } = getCommandData(ctx.message)
     return ctx.reply(await searchYoutube(text), {
       reply_parameters: { message_id: replyId },
@@ -43,23 +44,14 @@ const setupGoogleCommands = (bot: Bot) => {
   /*
    Translate commands
    */
-  bot.command('t', async (ctx) => {
+  bot.command(commands.translate, async (ctx) => {
     const { text, replyId } = getCommandData(ctx.message)
     return ctx.reply(await translate(text), {
       reply_parameters: { message_id: replyId },
     })
   })
 
-  const translateCommands = [
-    ['tb', 'be'],
-    ['tr', 'ru'],
-    ['tp', 'pl'],
-    ['ts', 'sv'],
-    ['td', 'de'],
-    ['te', 'en'],
-  ] as const
-
-  for (const [cmd, lang] of translateCommands) {
+  for (const [cmd, lang] of Object.entries(translations)) {
     bot.command(cmd, async (ctx) => {
       const { text, replyId } = getCommandData(ctx.message)
       return ctx.reply(await translate(text, lang), {

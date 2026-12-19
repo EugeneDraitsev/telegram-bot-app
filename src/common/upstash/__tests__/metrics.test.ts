@@ -1,8 +1,10 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Redis } from '@upstash/redis'
 
-const mockZadd = jest.fn()
-const mockZrange = jest.fn()
-const mockZremrangebyscore = jest.fn()
+const mockZadd = mock()
+const mockZrange = mock()
+const mockZremrangebyscore = mock()
 
 const {
   buildMetricsReport,
@@ -31,9 +33,7 @@ beforeEach(() => {
 
 describe('recordMetric', () => {
   test('writes every metric but trims only once per maintenance window', async () => {
-    const dateNowSpy = jest
-      .spyOn(Date, 'now')
-      .mockReturnValue(1_800_000_000_000)
+    const dateNowSpy = spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
     mockZadd.mockResolvedValue(1)
 
     const entry = {

@@ -1,7 +1,7 @@
 import { transcribe } from 'ai'
 
-import { getAiSdkOpenAiProvider, logger } from '@tg-bot/common'
 import { trackToolModelCall } from '../tools/context'
+import { getAiSdkOpenAiProvider, logger } from '@tg-bot/common'
 
 const MODEL = 'gpt-transcribe'
 const TIMEOUT_MS = 30_000

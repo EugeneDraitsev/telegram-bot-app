@@ -1,7 +1,9 @@
+import { mock, spyOn } from 'bun:test'
+
 import {
   fetchGiphyGifs,
-  type GiphyGif,
   getMediaUrl,
+  type GiphyGif,
   searchGiphyGif,
 } from '../search-gif.tool'
 
@@ -32,9 +34,7 @@ const MOCK_GIF_NO_MP4 = {
 }
 
 const mockGiphyResponse = (data: unknown[]) =>
-  jest
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ data }) as never)
+  spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data }) as never)
 
 describe('getMediaUrl', () => {
   test('should prefer original_mp4 over other formats', () => {
@@ -58,7 +58,7 @@ describe('fetchGiphyGifs', () => {
 
   afterEach(() => {
     process.env = originalEnv
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('should throw when API key is not configured', async () => {
@@ -70,9 +70,9 @@ describe('fetchGiphyGifs', () => {
 
   test('should throw on non-OK responses', async () => {
     process.env = { ...originalEnv, GIPHY_API_KEY: 'test-giphy-key' }
-    jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 429 }) as never)
+    spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 429 }) as never,
+    )
 
     await expect(fetchGiphyGifs('gifs/search', { q: 'cat' })).rejects.toThrow(
       'Giphy API error: 429',
@@ -89,7 +89,7 @@ describe('searchGiphyGif', () => {
 
   afterEach(() => {
     process.env = originalEnv
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('should return a media URL from Giphy search results', async () => {
@@ -117,9 +117,7 @@ describe('searchGiphyGif', () => {
   })
 
   test('should propagate API errors', async () => {
-    jest
-      .spyOn(globalThis, 'fetch')
-      .mockRejectedValue(new Error('API rate limit'))
+    spyOn(globalThis, 'fetch').mockRejectedValue(new Error('API rate limit'))
 
     await expect(searchGiphyGif('test')).rejects.toThrow('API rate limit')
   })

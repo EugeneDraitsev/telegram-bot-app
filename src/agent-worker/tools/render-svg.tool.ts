@@ -2,9 +2,9 @@
  * Tool for rendering model-authored SVG into a Telegram-ready PNG.
  */
 
-import { getErrorMessage, renderSharpImage } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { getErrorMessage, renderSharpImage } from '@tg-bot/common'
 
 function getString(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() : undefined

@@ -1,20 +1,21 @@
+import { mock, spyOn } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 
-const mockSpawn = jest.fn()
+const mockSpawn = mock()
 
-jest.mock('node:child_process', () => ({
+mock.module('node:child_process', () => ({
   spawn: (...args: unknown[]) => mockSpawn(...args),
 }))
 
-import { getFfmpegPath } from '@tg-bot/common'
 import videoTrimmerHandler, {
   getFfmpegArgs,
   getFrameArgs,
   getMaxDurationSeconds,
   getVideoFilters,
 } from '..'
+import { getFfmpegPath } from '@tg-bot/common'
 
 interface FakeChild extends EventEmitter {
   stderr: EventEmitter
@@ -40,9 +41,9 @@ function telegramResponses(video: Buffer) {
       ? Response.json({ ok: true, result: { file_path: 'videos/file_1.mp4' } })
       : new Response(new Uint8Array(video))
 
-  return jest
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(respond as unknown as typeof fetch)
+  return spyOn(globalThis, 'fetch').mockImplementation(
+    respond as unknown as typeof fetch,
+  )
 }
 
 describe('video-trimmer lambda', () => {
@@ -53,7 +54,7 @@ describe('video-trimmer lambda', () => {
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
     delete process.env.FFMPEG_PATH
   })
 
@@ -211,7 +212,7 @@ describe('video-trimmer lambda', () => {
   })
 
   test('refuses a file path that is not a plain relative path', async () => {
-    jest.spyOn(globalThis, 'fetch').mockImplementation((async () =>
+    spyOn(globalThis, 'fetch').mockImplementation((async () =>
       Response.json({
         ok: true,
         result: { file_path: '../../secrets/file_1.mp4' },
@@ -227,10 +228,8 @@ describe('video-trimmer lambda', () => {
   })
 
   test('refuses an oversized download before buffering it', async () => {
-    const arrayBuffer = jest.fn()
-    jest.spyOn(globalThis, 'fetch').mockImplementation((async (
-      input: string,
-    ) =>
+    const arrayBuffer = mock()
+    spyOn(globalThis, 'fetch').mockImplementation((async (input: string) =>
       input.includes('/getFile')
         ? Response.json({
             ok: true,

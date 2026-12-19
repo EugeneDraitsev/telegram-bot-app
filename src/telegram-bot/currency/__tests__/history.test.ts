@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import { getCurrencyHistory } from '../history'
 
 const NOW = Date.UTC(2026, 10, 12, 7)
@@ -7,9 +9,9 @@ const respond = (body: unknown, ok = true) =>
 
 /** Serves the daily rates, except on `missingDate`, and the given Brent bars. */
 function mockSources(brentBars: unknown[] | undefined, missingDate?: string) {
-  jest.spyOn(Date, 'now').mockReturnValue(NOW)
+  spyOn(Date, 'now').mockReturnValue(NOW)
 
-  return jest.spyOn(globalThis, 'fetch').mockImplementation((async (
+  return spyOn(globalThis, 'fetch').mockImplementation((async (
     input: unknown,
   ) => {
     const url = String(input)
@@ -31,7 +33,7 @@ function mockSources(brentBars: unknown[] | undefined, missingDate?: string) {
 
 describe('getCurrencyHistory', () => {
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('reads the last seven days and skips a day without rates', async () => {

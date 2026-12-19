@@ -1,3 +1,5 @@
+import { spyOn } from 'bun:test'
+
 import type { Chat } from 'grammy/types'
 
 import * as utils from '../../../utils'
@@ -10,10 +12,10 @@ import {
   setUserOptOut,
 } from '../chat-statistics'
 
-const querySpy = jest.spyOn(utils, 'dynamoQuery')
-const queryAllSpy = jest.spyOn(utils, 'dynamoQueryAll')
-const batchGetAllSpy = jest.spyOn(utils, 'dynamoBatchGetAll')
-const updateSpy = jest.spyOn(utils, 'dynamoUpdateItem')
+const querySpy = spyOn(utils, 'dynamoQuery')
+const queryAllSpy = spyOn(utils, 'dynamoQueryAll')
+const batchGetAllSpy = spyOn(utils, 'dynamoBatchGetAll')
+const updateSpy = spyOn(utils, 'dynamoUpdateItem')
 
 beforeEach(() => {
   querySpy.mockReset()

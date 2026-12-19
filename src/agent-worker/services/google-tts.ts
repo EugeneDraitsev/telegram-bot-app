@@ -1,5 +1,7 @@
 /** Gemini speech and voice design, encoded as Ogg/Opus for Telegram. */
 
+import { claimGeneratedMedia, trackToolModelCall } from '../tools/context'
+import { extractInteractionAudio } from './google-interactions.adapter'
 import {
   FFMPEG_TIMEOUT_MS,
   getErrorMessage,
@@ -7,8 +9,6 @@ import {
   logger,
   runFfmpeg,
 } from '@tg-bot/common'
-import { claimGeneratedMedia, trackToolModelCall } from '../tools/context'
-import { extractInteractionAudio } from './google-interactions.adapter'
 
 export const VOICE_MODEL = 'gemini-3.8-flash-tts'
 export const DEFAULT_VOICE = 'Kore'

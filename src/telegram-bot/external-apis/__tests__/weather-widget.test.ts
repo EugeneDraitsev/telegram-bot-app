@@ -1,5 +1,5 @@
-import { fitsWidgetLimits, type WeatherData } from '@tg-bot/common'
 import { buildWeatherWidgetHtml } from '../weather-widget'
+import { fitsWidgetLimits, type WeatherData } from '@tg-bot/common'
 
 const DESCRIPTIONS = [
   'небольшой проливной дождь с грозой',

@@ -1,8 +1,10 @@
+import { mock } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-const mockGenerateText = jest.fn()
+const mockGenerateText = mock()
 
-jest.mock('ai', () => ({
+mock.module('ai', () => ({
   generateText: (...args: unknown[]) => mockGenerateText(...args),
   Output: {
     object: (config: unknown) => config,

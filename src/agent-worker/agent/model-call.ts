@@ -1,5 +1,8 @@
 import { generateText, type ToolSet } from 'ai'
 
+import { MAX_RETRIES, RETRY_BASE_DELAY_MS } from './config'
+import { getModelProviderOptions, type ModelChoice } from './models'
+import { withTimeout } from './utils'
 import {
   getAiSdkLanguageModel,
   logger,
@@ -7,9 +10,6 @@ import {
   type MetricStatus,
   recordMetric,
 } from '@tg-bot/common'
-import { MAX_RETRIES, RETRY_BASE_DELAY_MS } from './config'
-import { getModelProviderOptions, type ModelChoice } from './models'
-import { withTimeout } from './utils'
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>

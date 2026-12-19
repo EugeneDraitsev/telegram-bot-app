@@ -4,6 +4,7 @@
  */
 
 import { Bot } from 'grammy/web'
+
 import type { BotFullInfo, Message } from 'grammy/types'
 
 import { logger } from '../logger'
@@ -13,8 +14,10 @@ import { enqueueActivityWorker } from './sqs.utils'
  * Wrapper that sets `duplex: 'half'` whenever a request has a body
  * Required for Grammy to work properly in serverless environments
  */
-// biome-ignore lint/suspicious/noExplicitAny: fetch typing workaround
-const fetchWithDuplex = (input: any, init: any = {}) => {
+const fetchWithDuplex = (
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit & { duplex?: 'half' } = {},
+) => {
   if (init?.body && typeof init.duplex === 'undefined') {
     init.duplex = 'half'
   }
@@ -50,8 +53,7 @@ export const createBot = ({ saveHistory = true } = {}) => {
   const bot = new Bot(token, {
     botInfo: getConfiguredBotInfo(token),
     client: {
-      // biome-ignore lint/suspicious/noExplicitAny: Grammy fetch typing is incorrect
-      fetch: fetchWithDuplex as any,
+      fetch: fetchWithDuplex,
     },
   })
 

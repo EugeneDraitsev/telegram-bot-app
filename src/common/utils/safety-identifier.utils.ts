@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+
 import type { Message } from 'grammy/types'
 
 /** Stable actor attribution within the API's 64-character identifier limit. */

@@ -1,9 +1,11 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import type { MediaBuffer } from '@tg-bot/common'
 import * as imageService from '../../services/image-generation'
 import { getCollectedResponses, runWithToolContext } from '../context'
 import { generateImageTool } from '../generate-image.tool'
+import type { MediaBuffer } from '@tg-bot/common'
 
 const message = { chat: { id: 123 }, message_id: 55 } as Message
 
@@ -23,12 +25,12 @@ function image(
 
 describe('generateImageTool', () => {
   beforeEach(() => {
-    jest
-      .spyOn(imageService, 'generateAgentImage')
-      .mockResolvedValue(Buffer.from('out'))
+    spyOn(imageService, 'generateAgentImage').mockResolvedValue(
+      Buffer.from('out'),
+    )
   })
 
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => mock.restore())
 
   test('uses direct reply/current media before history media for edits', async () => {
     await runWithToolContext(

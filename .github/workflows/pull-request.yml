@@ -26,7 +26,7 @@ jobs:
 
       - run: bun install --frozen-lockfile
       - run: bun run audit
-      - run: bun run biome
+      - run: bun run check
       - run: bun run tsc
       - run: bun test
       - run: bun run build

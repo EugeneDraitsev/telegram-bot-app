@@ -1,3 +1,5 @@
+import { mock } from 'bun:test'
+
 import {
   respondToWebhookDispatch,
   waitForIngressDispatch,
@@ -6,7 +8,7 @@ import {
 describe('ingress dispatch reliability', () => {
   test('returns 503 when dispatch fails so Telegram retries', async () => {
     const error = new Error('dispatch failed')
-    const onError = jest.fn()
+    const onError = mock()
 
     await expect(
       respondToWebhookDispatch(() => Promise.reject(error), onError),

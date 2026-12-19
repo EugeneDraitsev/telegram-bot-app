@@ -1,16 +1,18 @@
 import { createOpenAI } from '@ai-sdk/openai'
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { runWithToolContext } from '../../tools/context'
 import {
-  GIF_TOOL_TIMEOUT_MS,
   generateAgentGif,
   generateAgentImage,
   getGifFrameSize,
   getGifTiming,
+  GIF_TOOL_TIMEOUT_MS,
   IMAGE_TOOL_TIMEOUT_MS,
 } from '../image-generation'
+import * as common from '@tg-bot/common'
 
 const message = { chat: { id: 123 }, message_id: 55 } as Message
 const png = Buffer.from(
@@ -18,10 +20,10 @@ const png = Buffer.from(
   'base64',
 )
 
-const fetchMock = jest.fn(async (_url: unknown, _init?: RequestInit) =>
+const fetchMock = mock(async (_url: unknown, _init?: RequestInit) =>
   Response.json({ created: 1, data: [{ b64_json: png.toString('base64') }] }),
 )
-const geminiMock = jest.fn(
+const geminiMock = mock(
   async (
     _prompt: string,
     _images?: Buffer[],
@@ -54,19 +56,19 @@ describe('agent image generation', () => {
     )
     const provider = createOpenAI({
       apiKey: 'test-key',
-      fetch: fetchMock as typeof fetch,
+      fetch: fetchMock as unknown as typeof fetch,
     })
-    jest
-      .spyOn(common, 'getAiSdkOpenAiImageModel')
-      .mockImplementation((model) => provider.image(model))
+    spyOn(common, 'getAiSdkOpenAiImageModel').mockImplementation((model) =>
+      provider.image(model),
+    )
     geminiMock.mockReset()
     geminiMock.mockResolvedValue({ image: png })
-    jest.spyOn(common, 'generateGeminiImage').mockImplementation(geminiMock)
-    jest.spyOn(common.logger, 'info').mockImplementation(() => {})
-    jest.spyOn(common.logger, 'warn').mockImplementation(() => {})
+    spyOn(common, 'generateGeminiImage').mockImplementation(geminiMock)
+    spyOn(common.logger, 'info').mockImplementation(() => {})
+    spyOn(common.logger, 'warn').mockImplementation(() => {})
   })
 
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => mock.restore())
 
   test.each([undefined, 'q', 'custom'])(
     'uses Nano Banana 3 for ordinary requests (%s)',
@@ -134,9 +136,10 @@ describe('agent image generation', () => {
         command ? 'gpt-image-2.6-sunburst' : 'gpt-image-2.6-flare',
       )
       expect(form.get('quality')).toBe(command ? 'medium' : 'low')
-      const file = [...form.values()].find(
+      const file = Array.from<unknown>(form.values()).find(
         (value) => value instanceof Blob,
-      ) as Blob
+      )
+      if (!file) throw new Error('Missing image upload')
       expect(Buffer.from(await file.arrayBuffer())).toEqual(png)
       expect(common.generateGeminiImage).toHaveBeenCalledTimes(command ? 0 : 1)
     },
@@ -169,7 +172,7 @@ describe('agent image generation', () => {
       expect(form.get('model')).toBe('gpt-image-2.6-flare')
       expect(form.get('quality')).toBe('low')
       expect(common.generateGeminiImage).toHaveBeenCalledTimes(1)
-      expect(geminiMock.mock.calls[0]?.[0]).toBe(form.get('prompt'))
+      expect(form.get('prompt')).toBe(geminiMock.mock.calls[0]?.[0])
       expect(common.logger.info).toHaveBeenCalledWith(
         expect.objectContaining({
           model: 'openai/gpt-image-2.6-flare',
@@ -216,9 +219,9 @@ describe('agent image generation', () => {
 
   test('bounds and aborts the fallback request within the tool budget', async () => {
     geminiMock.mockRejectedValueOnce(new Error('Gemini unavailable'))
-    const timeout = jest
-      .spyOn(AbortSignal, 'timeout')
-      .mockReturnValue(AbortSignal.abort(new Error('image timeout')))
+    const timeout = spyOn(AbortSignal, 'timeout').mockReturnValue(
+      AbortSignal.abort(new Error('image timeout')),
+    )
     fetchMock.mockImplementationOnce(async (_url, init) => {
       init?.signal?.throwIfAborted()
       throw new Error('Expected an aborted request')
@@ -237,7 +240,7 @@ describe('agent image generation', () => {
 describe('agent GIF generation', () => {
   const gif = Buffer.from('GIF89a')
   const timing = { frameCount: 16, frameDurationMs: 80 }
-  const gifFetch = jest.fn(async (_url: unknown, _init?: RequestInit) =>
+  const gifFetch = mock(async (_url: unknown, _init?: RequestInit) =>
     Response.json({ created: 1, data: [{ b64_json: gif.toString('base64') }] }),
   )
   const rejected = (message: string) =>
@@ -264,12 +267,14 @@ describe('agent GIF generation', () => {
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'test-key'
     gifFetch.mockClear()
-    jest.spyOn(globalThis, 'fetch').mockImplementation(gifFetch as typeof fetch)
-    jest.spyOn(common.logger, 'info').mockImplementation(() => {})
-    jest.spyOn(common.logger, 'warn').mockImplementation(() => {})
+    spyOn(globalThis, 'fetch').mockImplementation(
+      gifFetch as unknown as typeof fetch,
+    )
+    spyOn(common.logger, 'info').mockImplementation(() => {})
+    spyOn(common.logger, 'warn').mockImplementation(() => {})
   })
 
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => mock.restore())
 
   test.each([undefined, 'q', 'gif'])(
     'generates every GIF with Sunburst medium (%s)',
@@ -387,7 +392,7 @@ describe('agent GIF generation', () => {
   })
 
   test('bounds both attempts within the tool budget', async () => {
-    const timeout = jest.spyOn(AbortSignal, 'timeout')
+    const timeout = spyOn(AbortSignal, 'timeout')
     gifFetch.mockResolvedValueOnce(rejected('frame_count is too large'))
     await runGif()
     expect(timeout).toHaveBeenCalledTimes(1)

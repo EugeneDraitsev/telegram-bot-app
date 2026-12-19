@@ -1,3 +1,5 @@
+import { mock } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
 import {
@@ -21,9 +23,7 @@ describe('searchWebWithFallback', () => {
   })
 
   test('returns the primary result without invoking fallback', async () => {
-    const search = jest
-      .fn<ReturnType<typeof searchWeb>, Parameters<typeof searchWeb>>()
-      .mockResolvedValue('fresh')
+    const search = mock<typeof searchWeb>().mockResolvedValue('fresh')
 
     await expect(
       runWithToolContext(message, undefined, () =>
@@ -47,8 +47,7 @@ describe('searchWebWithFallback', () => {
   })
 
   test('falls back after a failed primary search attempt', async () => {
-    const search = jest
-      .fn<ReturnType<typeof searchWeb>, Parameters<typeof searchWeb>>()
+    const search = mock<typeof searchWeb>()
       .mockRejectedValueOnce(new Error('Primary unavailable'))
       .mockResolvedValueOnce('fallback result')
 

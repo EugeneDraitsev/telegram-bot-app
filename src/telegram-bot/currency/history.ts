@@ -1,7 +1,7 @@
-import { logger } from '@tg-bot/common'
 import { fetchBrentHistory } from './brent'
 import { CRYPTO_SYMBOLS } from './crypto-currency'
 import type { CurrencyHistoryDay } from './types'
+import { logger } from '@tg-bot/common'
 
 /** Today and the six days before it. */
 const DAYS = 7

@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { BotFullInfo, Message, Update } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
@@ -47,37 +49,34 @@ function sentMessage(fields: Partial<Message> = {}): Message {
 }
 
 function createTestBot(result: unknown, ok = true, saveHistory = true) {
-  const fetchMock = jest
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(async () =>
-      Response.json(
-        ok
-          ? { ok, result }
-          : { ok, error_code: 400, description: 'Bad Request: send failed' },
-      ),
-    )
+  const fetchMock = spyOn(globalThis, 'fetch').mockImplementation((async () =>
+    Response.json(
+      ok
+        ? { ok, result }
+        : { ok, error_code: 400, description: 'Bad Request: send failed' },
+    )) as unknown as typeof fetch)
   const bot = createBot({ saveHistory })
   bot.botInfo = botInfo
   return { bot, fetchMock }
 }
 
 describe('bot reply history', () => {
-  let enqueueMock: jest.SpyInstance
-  let loggerErrorMock: jest.SpyInstance
+  let enqueueMock: ReturnType<typeof mock>
+  let loggerErrorMock: ReturnType<typeof mock>
   const originalToken = process.env.TOKEN
 
   beforeEach(() => {
     process.env.TOKEN = 'test-token'
-    enqueueMock = jest
-      .spyOn(queue, 'enqueueActivityWorker')
-      .mockResolvedValue({ $metadata: {} })
-    loggerErrorMock = jest.spyOn(logger, 'error').mockImplementation(() => {})
+    enqueueMock = spyOn(queue, 'enqueueActivityWorker').mockResolvedValue({
+      $metadata: {},
+    })
+    loggerErrorMock = spyOn(logger, 'error').mockImplementation(() => {})
   })
 
   afterEach(() => {
     if (originalToken === undefined) delete process.env.TOKEN
     else process.env.TOKEN = originalToken
-    jest.spyOn(globalThis, 'fetch').mockRestore()
+    spyOn(globalThis, 'fetch').mockRestore()
     enqueueMock.mockRestore()
     loggerErrorMock.mockRestore()
   })
@@ -219,7 +218,7 @@ describe('bot reply history', () => {
     const message = sentMessage(fields ?? { text: 'hello' })
     const { bot } = createTestBot(message)
     bot.on('message', async (ctx) => {
-      expect(await send(ctx)).toEqual(message)
+      expect(await send(ctx)).toEqual<Message>(message)
     })
 
     await bot.handleUpdate(update)
@@ -248,7 +247,7 @@ describe('bot reply history', () => {
           { type: 'photo', media: 'photo-1', caption: 'first' },
           { type: 'photo', media: 'photo-2' },
         ]),
-      ).toEqual(messages)
+      ).toEqual<Message[]>(messages)
     })
 
     await bot.handleUpdate(update)
@@ -267,9 +266,9 @@ describe('bot reply history', () => {
   test('saves sends without an update, including scheduler and agent notices', async () => {
     const message = sentMessage({ caption: 'scheduled rates' })
     const { bot, fetchMock } = createTestBot(message)
-    await expect(bot.api.sendPhoto(123, 'rates-photo')).resolves.toEqual(
-      message,
-    )
+    await expect(
+      bot.api.sendPhoto(123, 'rates-photo'),
+    ).resolves.toEqual<Message>(message)
 
     const failureNotice = sentMessage({
       message_id: 12,
@@ -296,7 +295,9 @@ describe('bot reply history', () => {
     })
     const { bot } = createTestBot(message)
 
-    await expect(bot.api.sendMessage(123, text)).resolves.toEqual(message)
+    await expect(bot.api.sendMessage(123, text)).resolves.toEqual<Message>(
+      message,
+    )
 
     expect(enqueueMock).toHaveBeenCalledWith({ message, historyOnly: true })
   })
@@ -348,7 +349,7 @@ describe('bot reply history', () => {
       const message = sentMessage({ caption: 'stats' })
       const { bot, fetchMock } = createTestBot(message)
       bot.on('message', async (ctx) => {
-        expect(await ctx.replyWithPhoto('photo-file')).toEqual(message)
+        expect(await ctx.replyWithPhoto('photo-file')).toEqual<Message>(message)
       })
 
       await bot.handleUpdate(update)

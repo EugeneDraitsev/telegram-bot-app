@@ -3,18 +3,18 @@
  */
 
 import {
-  extractTelegramVideoFrames,
-  getErrorMessage,
-  VIDEO_TRIM_TIMEOUT_MS,
-} from '@tg-bot/common'
-import {
-  GIF_TOOL_TIMEOUT_MS,
   generateAgentGif,
   getGifTiming,
+  GIF_TOOL_TIMEOUT_MS,
 } from '../services/image-generation'
 import type { AgentTool } from '../types'
 import { addResponse, claimGeneratedMedia, requireToolContext } from './context'
 import { getMediaIdsParameter, selectMediaForTool } from './media-selection'
+import {
+  extractTelegramVideoFrames,
+  getErrorMessage,
+  VIDEO_TRIM_TIMEOUT_MS,
+} from '@tg-bot/common'
 
 const MAX_REFERENCE_IMAGES = 16
 

@@ -3,9 +3,9 @@
  * Requires GIPHY_API_KEY environment variable.
  */
 
-import { getErrorMessage, sample } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { getErrorMessage, sample } from '@tg-bot/common'
 
 const GIPHY_RESULTS_LIMIT = 20
 

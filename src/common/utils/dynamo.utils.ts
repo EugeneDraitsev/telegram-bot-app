@@ -9,6 +9,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb'
+
 import type {
   DeleteCommandInput,
   DeleteCommandOutput,
@@ -97,8 +98,7 @@ export const dynamoBatchGetAll = async <T = Record<string, unknown>>(
       results.push(...((response.Responses?.[tableName] as T[]) ?? []))
       pendingKeys =
         (response.UnprocessedKeys?.[tableName]?.Keys as
-          | DynamoDocumentKey[]
-          | undefined) ?? []
+          DynamoDocumentKey[] | undefined) ?? []
 
       if (pendingKeys.length === 0) break
       if (attempt === DYNAMO_BATCH_GET_MAX_ATTEMPTS - 1) {

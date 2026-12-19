@@ -1,5 +1,7 @@
 import { ApiGatewayManagementApiClient } from '@aws-sdk/client-apigatewaymanagementapi'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
+import { mock, spyOn } from 'bun:test'
+
 import type { APIGatewayProxyWebsocketEventV2 } from 'aws-lambda'
 
 import { createStatisticsAccessToken, logger } from '@tg-bot/common'
@@ -54,14 +56,15 @@ const createConnectEvent = () =>
 
 describe('websocket handlers', () => {
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('connect updates connection metadata without clearing chat subscription fields', async () => {
     const { connect } = await loadHandlers()
-    const dynamoSendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation(() => Promise.resolve({}))
+    const dynamoSendSpy = spyOn(
+      DynamoDBDocumentClient.prototype,
+      'send',
+    ).mockImplementation(() => Promise.resolve({}))
 
     const response = await connect(createConnectEvent())
 
@@ -80,56 +83,58 @@ describe('websocket handlers', () => {
 
   test('stats still sends a snapshot when subscription write finds no connection row', async () => {
     const { stats } = await loadHandlers()
-    const dynamoSendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation((command) => {
-        const input = command.input as Record<string, unknown>
+    const dynamoSendSpy = spyOn(
+      DynamoDBDocumentClient.prototype,
+      'send',
+    ).mockImplementation((command) => {
+      const input = command.input as Record<string, unknown>
 
-        if (input.TableName === connectionsTableName) {
-          return Promise.reject(
-            Object.assign(new Error('missing connection'), {
-              name: 'ConditionalCheckFailedException',
-            }),
-          )
-        }
+      if (input.TableName === connectionsTableName) {
+        return Promise.reject(
+          Object.assign(new Error('missing connection'), {
+            name: 'ConditionalCheckFailedException',
+          }),
+        )
+      }
 
-        if (input.TableName === 'chat-events') {
-          return Promise.resolve({
-            Items: [
-              {
-                chatId: '123',
-                date: Date.now(),
-                userInfo: { id: 1, first_name: 'Jane' },
+      if (input.TableName === 'chat-events') {
+        return Promise.resolve({
+          Items: [
+            {
+              chatId: '123',
+              date: Date.now(),
+              userInfo: { id: 1, first_name: 'Jane' },
+            },
+          ],
+        })
+      }
+
+      if (input.TableName === 'chat-user-statistics') {
+        return Promise.resolve({
+          Items: [
+            {
+              chatId: '123',
+              userId: 1,
+              msgCount: 2,
+              username: 'Jane',
+              chatInfo: {
+                id: 123,
+                type: 'group',
+                title: 'Test chat',
+                invite_link: 'https://example.test/private-invite',
               },
-            ],
-          })
-        }
+              updatedAt: 1,
+            },
+          ],
+        })
+      }
 
-        if (input.TableName === 'chat-user-statistics') {
-          return Promise.resolve({
-            Items: [
-              {
-                chatId: '123',
-                userId: 1,
-                msgCount: 2,
-                username: 'Jane',
-                chatInfo: {
-                  id: 123,
-                  type: 'group',
-                  title: 'Test chat',
-                  invite_link: 'https://example.test/private-invite',
-                },
-                updatedAt: 1,
-              },
-            ],
-          })
-        }
-
-        return Promise.reject(new Error(`unexpected table ${input.TableName}`))
-      })
-    const apiSendSpy = jest
-      .spyOn(ApiGatewayManagementApiClient.prototype, 'send')
-      .mockImplementation(() => Promise.resolve({}) as never)
+      return Promise.reject(new Error(`unexpected table ${input.TableName}`))
+    })
+    const apiSendSpy = spyOn(
+      ApiGatewayManagementApiClient.prototype,
+      'send',
+    ).mockImplementation(() => Promise.resolve({}) as never)
 
     const response = await stats(createStatsEvent({ chatId: '123' }))
 
@@ -163,9 +168,8 @@ describe('websocket handlers', () => {
   // and a hit would hide the failure this asserts.
   test('stats still sends the snapshot when the counts queries fail', async () => {
     const { stats } = await loadHandlers()
-    jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation((command) => {
+    spyOn(DynamoDBDocumentClient.prototype, 'send').mockImplementation(
+      (command) => {
         const input = command.input as Record<string, unknown>
 
         if (input.Select === 'COUNT') {
@@ -189,10 +193,12 @@ describe('websocket handlers', () => {
         }
 
         return Promise.resolve({ Items: [] })
-      })
-    const apiSendSpy = jest
-      .spyOn(ApiGatewayManagementApiClient.prototype, 'send')
-      .mockImplementation(() => Promise.resolve({}) as never)
+      },
+    )
+    const apiSendSpy = spyOn(
+      ApiGatewayManagementApiClient.prototype,
+      'send',
+    ).mockImplementation(() => Promise.resolve({}) as never)
 
     const response = await stats(createStatsEvent({ chatId: '456' }))
 
@@ -211,44 +217,43 @@ describe('websocket handlers', () => {
 
   test('broadcast removes gone connections rejected by API Gateway', async () => {
     const { broadcastStats } = await loadHandlers()
-    const dynamoSendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation((command) => {
-        const input = command.input as Record<string, unknown>
+    const dynamoSendSpy = spyOn(
+      DynamoDBDocumentClient.prototype,
+      'send',
+    ).mockImplementation((command) => {
+      const input = command.input as Record<string, unknown>
 
-        if (input.IndexName === connectionsChatIdIndexName) {
-          return Promise.resolve({
-            Items: [{ connectionId: 'connection-1', chatId: '123' }],
-          })
-        }
+      if (input.IndexName === connectionsChatIdIndexName) {
+        return Promise.resolve({
+          Items: [{ connectionId: 'connection-1', chatId: '123' }],
+        })
+      }
 
-        if (input.TableName === 'chat-events') {
-          return Promise.resolve({ Items: [] })
-        }
+      if (input.TableName === 'chat-events') {
+        return Promise.resolve({ Items: [] })
+      }
 
-        if (input.TableName === 'chat-user-statistics') {
-          return Promise.resolve({ Items: [] })
-        }
+      if (input.TableName === 'chat-user-statistics') {
+        return Promise.resolve({ Items: [] })
+      }
 
-        if (
-          input.TableName === connectionsTableName &&
-          JSON.stringify(input.Key) === '{"connectionId":"connection-1"}'
-        ) {
-          return Promise.resolve({})
-        }
+      if (
+        input.TableName === connectionsTableName &&
+        JSON.stringify(input.Key) === '{"connectionId":"connection-1"}'
+      ) {
+        return Promise.resolve({})
+      }
 
-        return Promise.reject(new Error(`unexpected input ${input.TableName}`))
-      })
-    jest
-      .spyOn(ApiGatewayManagementApiClient.prototype, 'send')
-      .mockImplementation(
-        () =>
-          Promise.reject(
-            Object.assign(new Error('gone'), {
-              name: 'GoneException',
-            }),
-          ) as never,
-      )
+      return Promise.reject(new Error(`unexpected input ${input.TableName}`))
+    })
+    spyOn(ApiGatewayManagementApiClient.prototype, 'send').mockImplementation(
+      () =>
+        Promise.reject(
+          Object.assign(new Error('gone'), {
+            name: 'GoneException',
+          }),
+        ) as never,
+    )
 
     await broadcastStats({ chatId: '123' })
 
@@ -263,37 +268,36 @@ describe('websocket handlers', () => {
 
   test('broadcast does not remove connections on forbidden API errors', async () => {
     const { broadcastStats } = await loadHandlers()
-    const dynamoSendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation((command) => {
-        const input = command.input as Record<string, unknown>
+    const dynamoSendSpy = spyOn(
+      DynamoDBDocumentClient.prototype,
+      'send',
+    ).mockImplementation((command) => {
+      const input = command.input as Record<string, unknown>
 
-        if (input.IndexName === connectionsChatIdIndexName) {
-          return Promise.resolve({
-            Items: [{ connectionId: 'connection-1', chatId: '123' }],
-          })
-        }
+      if (input.IndexName === connectionsChatIdIndexName) {
+        return Promise.resolve({
+          Items: [{ connectionId: 'connection-1', chatId: '123' }],
+        })
+      }
 
-        if (input.TableName === 'chat-events') {
-          return Promise.resolve({ Items: [] })
-        }
+      if (input.TableName === 'chat-events') {
+        return Promise.resolve({ Items: [] })
+      }
 
-        if (input.TableName === 'chat-user-statistics') {
-          return Promise.resolve({ Items: [] })
-        }
+      if (input.TableName === 'chat-user-statistics') {
+        return Promise.resolve({ Items: [] })
+      }
 
-        return Promise.reject(new Error(`unexpected input ${input.TableName}`))
-      })
-    jest
-      .spyOn(ApiGatewayManagementApiClient.prototype, 'send')
-      .mockImplementation(
-        () =>
-          Promise.reject(
-            Object.assign(new Error('forbidden'), {
-              name: 'ForbiddenException',
-            }),
-          ) as never,
-      )
+      return Promise.reject(new Error(`unexpected input ${input.TableName}`))
+    })
+    spyOn(ApiGatewayManagementApiClient.prototype, 'send').mockImplementation(
+      () =>
+        Promise.reject(
+          Object.assign(new Error('forbidden'), {
+            name: 'ForbiddenException',
+          }),
+        ) as never,
+    )
 
     await broadcastStats({ chatId: '123' })
 
@@ -309,8 +313,8 @@ describe('websocket handlers', () => {
 
   test('broadcast logs and skips invalid chat ids before reading connections', async () => {
     const { broadcastStats } = await loadHandlers()
-    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {})
-    const dynamoSendSpy = jest.spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const warnSpy = spyOn(logger, 'warn').mockImplementation(() => {})
+    const dynamoSendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
 
     await broadcastStats({ chatId: '0' })
 
@@ -325,11 +329,8 @@ describe('websocket handlers', () => {
     'stats rejects zero chat ids before reading or sending stats',
     async (body) => {
       const { stats } = await loadHandlers()
-      const dynamoSendSpy = jest.spyOn(DynamoDBDocumentClient.prototype, 'send')
-      const apiSendSpy = jest.spyOn(
-        ApiGatewayManagementApiClient.prototype,
-        'send',
-      )
+      const dynamoSendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
+      const apiSendSpy = spyOn(ApiGatewayManagementApiClient.prototype, 'send')
 
       const response = await stats(createStatsEvent(body))
 
@@ -342,11 +343,8 @@ describe('websocket handlers', () => {
 
   test('stats treats null chat id as missing before reading or sending stats', async () => {
     const { stats } = await loadHandlers()
-    const dynamoSendSpy = jest.spyOn(DynamoDBDocumentClient.prototype, 'send')
-    const apiSendSpy = jest.spyOn(
-      ApiGatewayManagementApiClient.prototype,
-      'send',
-    )
+    const dynamoSendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const apiSendSpy = spyOn(ApiGatewayManagementApiClient.prototype, 'send')
 
     const response = await stats(createStatsEvent({ chatId: null }))
 
@@ -358,10 +356,11 @@ describe('websocket handlers', () => {
 
   test('stats rejects invalid access tokens before reading chat data', async () => {
     const { stats } = await loadHandlers()
-    const dynamoSendSpy = jest.spyOn(DynamoDBDocumentClient.prototype, 'send')
-    const apiSendSpy = jest
-      .spyOn(ApiGatewayManagementApiClient.prototype, 'send')
-      .mockImplementation(() => Promise.resolve({}) as never)
+    const dynamoSendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const apiSendSpy = spyOn(
+      ApiGatewayManagementApiClient.prototype,
+      'send',
+    ).mockImplementation(() => Promise.resolve({}) as never)
 
     const response = await stats(
       createStatsEvent({ chatId: '123', accessToken: 'invalid' }),
@@ -378,29 +377,27 @@ describe('websocket handlers', () => {
 
   test('stats keeps subscription when initial snapshot fetch fails', async () => {
     const { stats } = await loadHandlers()
-    const dynamoSendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation((command) => {
-        const input = command.input as Record<string, unknown>
-
-        if (input.TableName === connectionsTableName) {
-          return Promise.resolve({})
-        }
-
-        if (input.TableName === 'chat-events') {
-          return Promise.reject(new Error('chat events unavailable'))
-        }
-
-        if (input.TableName === 'chat-user-statistics') {
-          return Promise.resolve({ Items: [] })
-        }
-
-        return Promise.reject(new Error(`unexpected table ${input.TableName}`))
-      })
-    const apiSendSpy = jest.spyOn(
-      ApiGatewayManagementApiClient.prototype,
+    const dynamoSendSpy = spyOn(
+      DynamoDBDocumentClient.prototype,
       'send',
-    )
+    ).mockImplementation((command) => {
+      const input = command.input as Record<string, unknown>
+
+      if (input.TableName === connectionsTableName) {
+        return Promise.resolve({})
+      }
+
+      if (input.TableName === 'chat-events') {
+        return Promise.reject(new Error('chat events unavailable'))
+      }
+
+      if (input.TableName === 'chat-user-statistics') {
+        return Promise.resolve({ Items: [] })
+      }
+
+      return Promise.reject(new Error(`unexpected table ${input.TableName}`))
+    })
+    const apiSendSpy = spyOn(ApiGatewayManagementApiClient.prototype, 'send')
 
     const response = await stats(createStatsEvent({ chatId: '123' }))
 
@@ -411,11 +408,8 @@ describe('websocket handlers', () => {
 
   test('stats rejects malformed json before reading or sending stats', async () => {
     const { stats } = await loadHandlers()
-    const dynamoSendSpy = jest.spyOn(DynamoDBDocumentClient.prototype, 'send')
-    const apiSendSpy = jest.spyOn(
-      ApiGatewayManagementApiClient.prototype,
-      'send',
-    )
+    const dynamoSendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const apiSendSpy = spyOn(ApiGatewayManagementApiClient.prototype, 'send')
 
     const response = await stats({ ...createStatsEvent({}), body: '{' })
 
@@ -429,11 +423,8 @@ describe('websocket handlers', () => {
     'stats rejects non-object json bodies before reading or sending stats',
     async (body) => {
       const { stats } = await loadHandlers()
-      const dynamoSendSpy = jest.spyOn(DynamoDBDocumentClient.prototype, 'send')
-      const apiSendSpy = jest.spyOn(
-        ApiGatewayManagementApiClient.prototype,
-        'send',
-      )
+      const dynamoSendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
+      const apiSendSpy = spyOn(ApiGatewayManagementApiClient.prototype, 'send')
 
       const response = await stats({ ...createStatsEvent({}), body })
 

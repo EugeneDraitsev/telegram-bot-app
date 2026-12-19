@@ -1,7 +1,8 @@
-import type { Handler, Context as LambdaContext, SQSEvent } from 'aws-lambda'
+import type { Context as LambdaContext, Handler, SQSEvent } from 'aws-lambda'
 import type { Message } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
+import { REPLY_GATE_ROLE, resolveAgentChatRole, runAgenticLoop } from './agent'
 import {
   type BotIdentity,
   createBot,
@@ -13,7 +14,6 @@ import {
   logger,
   runIdempotentWorkerTask,
 } from '@tg-bot/common'
-import { REPLY_GATE_ROLE, resolveAgentChatRole, runAgenticLoop } from './agent'
 
 const bot = createBot()
 

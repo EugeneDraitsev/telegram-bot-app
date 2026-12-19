@@ -1,23 +1,25 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Context } from 'grammy/web'
 
-const mockGetCurrencyImage = jest.fn()
+const mockGetCurrencyImage = mock()
 
-jest.mock('../image', () => ({
+mock.module('../image', () => ({
   getCurrencyImage: mockGetCurrencyImage,
 }))
 
-import * as common from '@tg-bot/common'
 import {
   SCHEDULED_CURRENCY_MESSAGE_OPTIONS,
   sendCurrencyCommand,
 } from '../index'
+import * as common from '@tg-bot/common'
 
 const respond = (body: unknown) =>
   ({ ok: true, status: 200, json: async () => body }) as Response
 
 /** Answers every source /c reads, live and historical. */
 function mockSources() {
-  return jest.spyOn(globalThis, 'fetch').mockImplementation((async (
+  return spyOn(globalThis, 'fetch').mockImplementation((async (
     input: unknown,
   ) => {
     // The host is compared whole: a substring of the URL could sit anywhere.
@@ -59,8 +61,8 @@ function mockSources() {
 }
 
 function createContext(type: 'private' | 'supergroup') {
-  const sendWidget = jest.fn().mockResolvedValue({ message_id: 9 })
-  const sendPhoto = jest.fn().mockResolvedValue({ message_id: 2 })
+  const sendWidget = mock().mockResolvedValue({ message_id: 9 })
+  const sendPhoto = mock().mockResolvedValue({ message_id: 2 })
   const ctx = {
     chat: { id: 123, type },
     message: {},
@@ -76,7 +78,7 @@ describe('currency commands', () => {
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test.each([
@@ -85,10 +87,8 @@ describe('currency commands', () => {
   ])(
     '%s skips its paid background outside AI-allowed chats',
     async (_, options) => {
-      const allowed = jest
-        .spyOn(common, 'isAiAllowedChat')
-        .mockResolvedValue(false)
-      const fetchSpy = jest.spyOn(globalThis, 'fetch')
+      const allowed = spyOn(common, 'isAiAllowedChat').mockResolvedValue(false)
+      const fetchSpy = spyOn(globalThis, 'fetch')
       const ctx = { chat: { id: 123 }, message: {}, api: {} } as Context
 
       await expect(sendCurrencyCommand(ctx, options)).resolves.toBeUndefined()
@@ -103,7 +103,9 @@ describe('currency commands', () => {
     mockSources()
     const { ctx, sendWidget, sendPhoto } = createContext('private')
 
-    await expect(sendCurrencyCommand(ctx, { widget: true })).resolves.toEqual({
+    await expect(sendCurrencyCommand(ctx, { widget: true })).resolves.toEqual<{
+      message_id: number
+    }>({
       message_id: 9,
     })
 

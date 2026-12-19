@@ -1,21 +1,19 @@
+import { buildStatisticsWidgetHtml } from '../statistics-widget'
 import {
   fitsWidgetLimits,
   type UserStat,
   widgetCompressedSize,
 } from '@tg-bot/common'
-import { buildStatisticsWidgetHtml } from '../statistics-widget'
 
 const makeUsers = (
   counts: number[],
   name = (index: number) => `user${index}`,
 ) =>
-  counts.map(
-    (msgCount, index): UserStat => ({
-      id: index,
-      msgCount,
-      username: name(index),
-    }),
-  )
+  counts.map((msgCount, index): UserStat => ({
+    id: index,
+    msgCount,
+    username: name(index),
+  }))
 
 /** The [name, count] rows the widget script pages through. */
 const listedRows = (html: string): Array<[string, number]> =>

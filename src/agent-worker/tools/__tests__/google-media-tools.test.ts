@@ -1,30 +1,29 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import type { MediaBuffer } from '@tg-bot/common'
-import * as common from '@tg-bot/common'
 import * as googleMedia from '../../services/google-media'
 import { getCollectedResponses, runWithToolContext } from '../context'
 import { generateMusicTool } from '../lyria-music.tool'
 import { generateVideoTool } from '../omni-video.tool'
+import type { MediaBuffer } from '@tg-bot/common'
+import * as common from '@tg-bot/common'
 
-const mockTimedCall = jest.fn()
+const mockTimedCall = mock()
 
-// Spies, not jest.mock: Bun module mocks leak into later test files.
-const mockGetLyriaRetryTimeoutMs = jest.spyOn(
-  googleMedia,
-  'getLyriaRetryTimeoutMs',
-)
-const mockGenerateOmniVideo = jest.spyOn(googleMedia, 'generateOmniVideo')
-const mockGenerateLyriaMusic = jest.spyOn(googleMedia, 'generateLyriaMusic')
-const mockPrepareOmniMedia = jest.spyOn(googleMedia, 'prepareOmniMedia')
-const mockShortenOmniVideos = jest.spyOn(googleMedia, 'shortenOmniVideos')
-const mockPrepareLyriaMedia = jest.spyOn(googleMedia, 'prepareLyriaMedia')
+// Spies, not ReturnType<typeof mock>: Bun module mocks leak into later test files.
+const mockGetLyriaRetryTimeoutMs = spyOn(googleMedia, 'getLyriaRetryTimeoutMs')
+const mockGenerateOmniVideo = spyOn(googleMedia, 'generateOmniVideo')
+const mockGenerateLyriaMusic = spyOn(googleMedia, 'generateLyriaMusic')
+const mockPrepareOmniMedia = spyOn(googleMedia, 'prepareOmniMedia')
+const mockShortenOmniVideos = spyOn(googleMedia, 'shortenOmniVideos')
+const mockPrepareLyriaMedia = spyOn(googleMedia, 'prepareLyriaMedia')
 
 const lyriaUnavailable = () =>
   new googleMedia.LyriaModelUnavailableError(undefined)
 
 afterAll(() => {
-  jest.restoreAllMocks()
+  mock.restore()
 })
 
 const message = {
@@ -371,12 +370,12 @@ describe('Google media agent tools', () => {
 
   test('bills a fallback generation to the model that actually ran', async () => {
     mockTimedCall.mockClear()
-    const timedCall = jest
-      .spyOn(common, 'timedCall')
-      .mockImplementation((options, fn) => {
+    const timedCall = spyOn(common, 'timedCall').mockImplementation(
+      (options, fn) => {
         mockTimedCall(options)
         return fn()
-      })
+      },
+    )
     mockGenerateLyriaMusic
       .mockRejectedValueOnce(lyriaUnavailable())
       .mockResolvedValueOnce({

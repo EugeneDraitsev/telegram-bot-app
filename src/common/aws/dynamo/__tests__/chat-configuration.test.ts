@@ -1,3 +1,5 @@
+import { spyOn } from 'bun:test'
+
 import * as utils from '../../../utils'
 import {
   CHAT_CONFIGURATION_CACHE_TTL_MS,
@@ -12,8 +14,8 @@ import {
   toggleAgenticChat,
 } from '../chat-configuration'
 
-const getSpy = jest.spyOn(utils, 'dynamoGetItem')
-const updateSpy = jest.spyOn(utils, 'dynamoUpdateItem')
+const getSpy = spyOn(utils, 'dynamoGetItem')
+const updateSpy = spyOn(utils, 'dynamoUpdateItem')
 const originalSwitch = process.env.AGENTIC_BOT_ENABLED
 const originalOwnerId = process.env.BOT_OWNER_ID
 const originalOffline = process.env.IS_OFFLINE
@@ -132,7 +134,7 @@ describe('chat configuration reads', () => {
   })
 
   test('refreshes the cross-instance view after the five-second TTL', async () => {
-    const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000)
+    const dateNowSpy = spyOn(Date, 'now').mockReturnValue(1_000)
     getSpy
       .mockResolvedValueOnce({
         Item: { chatId: '123', aiAllowed: true, agenticEnabled: true },
@@ -189,7 +191,7 @@ describe('chat configuration reads', () => {
 
 describe('setChatAiAllowed', () => {
   test('owner allow initializes but does not enable the administrator switch', async () => {
-    const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(123456)
+    const dateNowSpy = spyOn(Date, 'now').mockReturnValue(123456)
     updateSpy.mockResolvedValue({
       Attributes: {
         chatId: '-100',
@@ -356,7 +358,7 @@ describe('toggleAgenticChat', () => {
 
 describe('setChatConfigurationFlags', () => {
   test('sets explicit flags and records both audit timestamps', async () => {
-    const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(123456)
+    const dateNowSpy = spyOn(Date, 'now').mockReturnValue(123456)
     getSpy.mockResolvedValue({
       Item: {
         chatId: '123',

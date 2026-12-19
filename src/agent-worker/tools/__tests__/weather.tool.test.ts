@@ -1,8 +1,10 @@
+import { spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { getCollectedResponses, runWithToolContext } from '../context'
 import { weatherTool } from '../weather.tool'
+import * as common from '@tg-bot/common'
 
 const weather: common.WeatherData = {
   city: 'Минск',
@@ -27,7 +29,7 @@ const weather: common.WeatherData = {
   forecast: [{ tempHigh: 3, tempLow: 1, description: 'пасмурно', icon: '☁️' }],
 }
 
-const mockGetWeather = jest.spyOn(common, 'getWeather')
+const mockGetWeather = spyOn(common, 'getWeather')
 
 afterAll(() => mockGetWeather.mockRestore())
 

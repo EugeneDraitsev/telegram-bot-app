@@ -243,8 +243,7 @@ export const getRecentRawHistory = async (
 export function formatHistoryForDisplay(
   messages: Message[],
   limitOrOptions:
-    | number
-    | FormatHistoryForDisplayOptions = DEFAULT_AGENT_HISTORY_LIMIT,
+    number | FormatHistoryForDisplayOptions = DEFAULT_AGENT_HISTORY_LIMIT,
 ): string {
   const options =
     typeof limitOrOptions === 'number'

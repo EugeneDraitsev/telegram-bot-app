@@ -256,11 +256,18 @@ describe('getCommandData', () => {
         text: '/s',
         reply_to_message: { message_id: 123 },
       } as Message),
-    ).toEqual({ text: '', replyId: 123, combinedText: '', images: [] })
+    ).toEqual({
+      text: '',
+      replyId: 123,
+      combinedText: '',
+      sticker: undefined,
+      images: [],
+    })
     expect(getCommandData({ text: '/z', message_id: 555 } as Message)).toEqual({
       text: '',
       replyId: 555,
       combinedText: '',
+      sticker: undefined,
       images: [],
     })
     expect(
@@ -269,7 +276,13 @@ describe('getCommandData', () => {
         message_id: 555,
         reply_to_message: { message_id: 123 },
       } as Message),
-    ).toEqual({ text: 'cat', replyId: 555, combinedText: 'cat', images: [] })
+    ).toEqual({
+      text: 'cat',
+      replyId: 555,
+      combinedText: 'cat',
+      sticker: undefined,
+      images: [],
+    })
     expect(
       getCommandData({
         message_id: 555,
@@ -279,6 +292,7 @@ describe('getCommandData', () => {
       text: '/g cat',
       replyId: 123,
       combinedText: '/g cat',
+      sticker: undefined,
       images: [],
     })
   })
@@ -287,6 +301,7 @@ describe('getCommandData', () => {
       text: '123123',
       combinedText: '123123',
       replyId: 0,
+      sticker: undefined,
       images: [],
     })
   })
@@ -301,6 +316,7 @@ describe('getCommandData', () => {
       text: '111',
       combinedText: '333\n111',
       replyId: 0,
+      sticker: undefined,
       images: [],
     })
   })

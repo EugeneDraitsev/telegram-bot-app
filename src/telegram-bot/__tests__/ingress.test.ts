@@ -1,4 +1,6 @@
+import { mock, spyOn } from 'bun:test'
 import { Api, Bot } from 'grammy/web'
+
 import type { APIGatewayProxyEvent, Context } from 'aws-lambda'
 import type { Update } from 'grammy/types'
 
@@ -15,27 +17,24 @@ const originalSecret = process.env.TELEGRAM_WEBHOOK_SECRET
 beforeAll(async () => {
   // The module builds its bot on import, and grammY rejects an empty token.
   process.env.TOKEN ||= 'test-token'
-  // Bun exposes the TS default directly; NodeNext types add a CJS wrapper.
-  handler = (await import('../index.js')).default as unknown as typeof handler
+  handler = (await import('../index.js')).telegramBotHandler
 })
 
 afterEach(() => {
-  jest.restoreAllMocks()
+  mock.restore()
   if (originalSecret === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET
   else process.env.TELEGRAM_WEBHOOK_SECRET = originalSecret
 })
 
 test('bounds the cold-start getMe and answers 503 so Telegram retries', async () => {
   process.env.TELEGRAM_WEBHOOK_SECRET = 'secret'
-  const loggerError = jest
-    .spyOn(common.logger, 'error')
-    .mockImplementation(() => {})
-  jest.spyOn(Bot.prototype, 'isInited').mockReturnValue(false)
-  const init = jest
-    .spyOn(Bot.prototype, 'init')
-    .mockRejectedValue(new Error('The operation timed out'))
+  const loggerError = spyOn(common.logger, 'error').mockImplementation(() => {})
+  spyOn(Bot.prototype, 'isInited').mockReturnValue(false)
+  const init = spyOn(Bot.prototype, 'init').mockRejectedValue(
+    new Error('The operation timed out'),
+  )
 
-  await expect(handler(event, context, () => {})).resolves.toEqual({
+  await expect(handler(event, context)).resolves.toEqual({
     statusCode: 503,
     body: '',
   })
@@ -50,26 +49,24 @@ test('bounds the cold-start getMe and answers 503 so Telegram retries', async ()
 
 function mockDispatch() {
   process.env.TELEGRAM_WEBHOOK_SECRET = 'secret'
-  jest.spyOn(Api.prototype, 'getMe').mockResolvedValue({
+  spyOn(Api.prototype, 'getMe').mockResolvedValue({
     id: 100,
     is_bot: true,
     username: 'OurBot',
   } as Bot['botInfo'])
-  jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
+  spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
   const ack = { $metadata: {} }
-  const activity = jest
-    .spyOn(common, 'enqueueActivityWorker')
-    .mockResolvedValue(ack)
-  const agent = jest.spyOn(common, 'enqueueAgentWorker').mockResolvedValue(ack)
-  const reply = jest.spyOn(common, 'enqueueReplyWorker').mockResolvedValue(ack)
-  const fetchSpy = jest
-    .spyOn(globalThis, 'fetch')
-    .mockRejectedValue(new Error('unexpected API call at ingress'))
+  const activity = spyOn(common, 'enqueueActivityWorker').mockResolvedValue(ack)
+  const agent = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(ack)
+  const reply = spyOn(common, 'enqueueReplyWorker').mockResolvedValue(ack)
+  const fetchSpy = spyOn(globalThis, 'fetch').mockRejectedValue(
+    new Error('unexpected API call at ingress'),
+  )
   const dispatch = async (update: object) => {
     const body = JSON.stringify({ update_id: 1, ...update })
-    await expect(
-      handler({ ...event, body }, context, () => {}),
-    ).resolves.toMatchObject({ statusCode: 200 })
+    await expect(handler({ ...event, body }, context)).resolves.toMatchObject({
+      statusCode: 200,
+    })
     expect(fetchSpy).not.toHaveBeenCalled()
   }
   return { activity, agent, reply, dispatch }
@@ -98,9 +95,9 @@ test('enqueues a channel video for activity and agent processing without downloa
 
 test('executes a plain channel command only in the reply worker', async () => {
   const { activity, reply, agent, dispatch } = mockDispatch()
-  const sendDice = jest
-    .spyOn(Api.prototype, 'sendDice')
-    .mockResolvedValue({} as Awaited<ReturnType<Api['sendDice']>>)
+  const sendDice = spyOn(Api.prototype, 'sendDice').mockResolvedValue(
+    {} as Awaited<ReturnType<Api['sendDice']>>,
+  )
   const post = {
     message_id: 7,
     chat: channel,
@@ -114,12 +111,12 @@ test('executes a plain channel command only in the reply worker', async () => {
   expect(sendDice).not.toHaveBeenCalled()
 
   const { processTelegramReply } = await import('../telegram-reply-worker.js')
-  jest
-    .spyOn(common, 'runIdempotentWorkerTask')
-    .mockImplementation(async ({ task }) => ({
+  spyOn(common, 'runIdempotentWorkerTask').mockImplementation(
+    async ({ task }) => ({
       duplicate: false,
       value: await task(),
-    }))
+    }),
+  )
   await processTelegramReply(reply.mock.calls[0][0] as Update, context)
   expect(sendDice).toHaveBeenCalledTimes(1)
   expect(sendDice.mock.calls[0][0]).toBe(channel.id)

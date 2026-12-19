@@ -1,3 +1,4 @@
+import { mock, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 import {
@@ -11,10 +12,10 @@ import {
   runIdempotentWorkerTask,
 } from '../worker-idempotency'
 
-const mockSet = jest.fn()
-const mockGetdel = jest.fn()
+const mockSet = mock()
+const mockGetdel = mock()
 const redis = { set: mockSet, getdel: mockGetdel }
-const getRedisClientSpy = jest.spyOn(client, 'getRedisClient')
+const getRedisClientSpy = spyOn(client, 'getRedisClient')
 const originalIsOffline = process.env.IS_OFFLINE
 
 beforeEach(() => {
@@ -106,7 +107,7 @@ describe('worker idempotency', () => {
 
   test('skips a completed or in-flight task', async () => {
     mockSet.mockResolvedValue(null)
-    const task = jest.fn().mockResolvedValue('done')
+    const task = mock().mockResolvedValue('done')
 
     await expect(
       runIdempotentWorkerTask({

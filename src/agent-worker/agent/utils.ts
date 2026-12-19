@@ -14,8 +14,7 @@ export async function withTimeout<T>(
       promise,
       new Promise<never>((_, reject) => {
         handle = setTimeout(() => reject(rejectWith), ms)
-        // biome-ignore lint/suspicious/noExplicitAny: timer unref
-        ;(handle as any).unref?.()
+        handle.unref?.()
       }),
     ])
   } finally {

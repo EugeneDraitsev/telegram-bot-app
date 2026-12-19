@@ -1,9 +1,9 @@
 import type { Message } from 'grammy/types'
 
-import { fitsWidgetLimits } from '@tg-bot/common'
 import { getCollectedResponses, runWithToolContext } from '../context'
 import { getBaseAgentTools, isToolAvailableInChat } from '../index'
 import { sendWidgetTool } from '../send-widget.tool'
+import { fitsWidgetLimits } from '@tg-bot/common'
 
 const privateMessage = {
   chat: { id: 1, type: 'private' },

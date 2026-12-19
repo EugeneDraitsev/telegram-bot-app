@@ -1,7 +1,8 @@
+import { mock, spyOn } from 'bun:test'
 import sharp from 'sharp'
 
-import * as common from '@tg-bot/common'
 import sharpRendererHandler, { renderSvgPng } from '../index'
+import * as common from '@tg-bot/common'
 
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160"><rect width="320" height="160" fill="#ffffff"/></svg>'
@@ -68,11 +69,11 @@ describe('renderSvgPng', () => {
 
 describe('daily chart', () => {
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('renders user names that look like links or data URIs', async () => {
-    jest.spyOn(common, 'get24hChatStats').mockResolvedValue([
+    spyOn(common, 'get24hChatStats').mockResolvedValue([
       { id: 1, is_bot: false, first_name: 'https://example.com', messages: 3 },
       { id: 2, is_bot: false, first_name: 'Data: fan', messages: 2 },
     ])

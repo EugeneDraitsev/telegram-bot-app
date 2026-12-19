@@ -1,5 +1,7 @@
-import { createBot } from '@tg-bot/common'
+import { spyOn } from 'bun:test'
+
 import { resolveDeploymentBotInfo } from './deploy.mjs'
+import { createBot } from '@tg-bot/common'
 
 test('resolves getMe at deploy time and initializes cold bots with that identity', async () => {
   const env = process.env
@@ -10,15 +12,15 @@ test('resolves getMe at deploy time and initializes cold bots with that identity
     username: 'test_bot',
     first_name: 'Test',
   }
-  const fetchMock = jest
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ ok: true, result: info }))
+  const fetchMock = spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ ok: true, result: info }),
+  )
   try {
     process.env.TELEGRAM_BOT_INFO = await resolveDeploymentBotInfo('12345:test')
     const bot = createBot({ saveHistory: false })
     expect(bot.isInited()).toBe(true)
     await bot.init()
-    expect(bot.botInfo).toEqual(info)
+    expect(bot.botInfo).toEqual<typeof info>(info)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     process.env.TOKEN = '54321:other'
     expect(createBot().isInited()).toBe(false)

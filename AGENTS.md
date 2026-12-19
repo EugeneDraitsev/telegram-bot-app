@@ -2,7 +2,7 @@
 
 ## Command Convention
 - Use only project scripts from `package.json`.
-- `bun run biome` for lint checks.
+- `bun run check` for lint and formatting checks. Use `bun run fmt` to format.
 - `bun run tsc` for type checks.
 - `bun test` for unit tests.
 - `bun run build` for packaging.
@@ -29,6 +29,8 @@
   stripped and the reply gate bypassed; do not duplicate the command list here.
   Registered agent commands must still pass the command cyber-safety check
   before dynamic execution, main response generation or tools.
+- Keep non-agent command names in `src/telegram-bot/reply-command-names.ts`.
+  Only `setup-reply-commands.ts` imports the command implementations.
 - Other registered commands go to the reply worker. Non-command messages and
   unregistered slash commands go to the agent worker, where a matching dynamic
   command is resolved before reply gating.

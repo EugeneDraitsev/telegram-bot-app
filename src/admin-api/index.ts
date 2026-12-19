@@ -5,6 +5,13 @@ import type {
 } from 'aws-lambda'
 
 import {
+  createSessionFromTelegram,
+  SESSION_TTL_SECONDS,
+  SessionAuthError,
+  type SessionIdentity,
+  verifySession,
+} from './auth'
+import {
   CHAT_CONFIGURATION_TABLE_NAME,
   CHAT_USER_STATISTICS_TABLE_NAME,
   type ChatConfiguration,
@@ -19,13 +26,6 @@ import {
   setChatConfigurationFlags,
   TtlCache,
 } from '@tg-bot/common'
-import {
-  createSessionFromTelegram,
-  SESSION_TTL_SECONDS,
-  SessionAuthError,
-  type SessionIdentity,
-  verifySession,
-} from './auth'
 
 interface StoredChatDirectoryRow {
   chatId?: unknown

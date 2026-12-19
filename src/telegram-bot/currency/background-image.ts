@@ -1,14 +1,14 @@
 import {
+  buildCurrencyBackgroundImagePrompt,
+  fetchCurrencyBackgroundNews,
+} from './background-news'
+import type { CurrencyBackground } from './types'
+import {
   generateGeminiImage,
   getErrorMessage,
   logger,
   NANO_BANANA_IMAGE_MODEL,
 } from '@tg-bot/common'
-import {
-  buildCurrencyBackgroundImagePrompt,
-  fetchCurrencyBackgroundNews,
-} from './background-news'
-import type { CurrencyBackground } from './types'
 
 const MAX_IMAGE_RETRIES = 2
 const IMAGE_TIMEOUT_MS = 15_000

@@ -1,9 +1,9 @@
+import type { CurrencyHistoryDay, CurrencySnapshot } from '../types'
+import { buildCurrencyWidgetHtml } from '../widget'
 import {
   WIDGET_MAX_COMPRESSED_BYTES,
   widgetCompressedSize,
 } from '@tg-bot/common'
-import type { CurrencyHistoryDay, CurrencySnapshot } from '../types'
-import { buildCurrencyWidgetHtml } from '../widget'
 
 const NOW: CurrencySnapshot = {
   rates: { USD: 1.25, BYN: 3.5, SEK: 11.25, PLN: 4.5, UAH: 50, RUB: 100 },

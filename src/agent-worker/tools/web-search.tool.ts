@@ -1,9 +1,9 @@
-import { getErrorMessage } from '@tg-bot/common'
 import { WEB_SEARCH_TOTAL_TIMEOUT_MS } from '../agent/models'
 import type { WebSearchResponseFormat } from '../services/web-search'
 import type { AgentTool } from '../types'
 import { requireToolContext } from './context'
 import { searchWebWithFallback } from './web-search-runner'
+import { getErrorMessage } from '@tg-bot/common'
 
 const SEARCH_FORMATS = new Set<WebSearchResponseFormat>([
   'brief',

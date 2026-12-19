@@ -4,6 +4,8 @@
 
 import type { Message } from 'grammy/types'
 
+import type { AgentTool } from '../types'
+import { requireToolContext } from './context'
 import {
   DEFAULT_AGENT_HISTORY_LIMIT,
   formatHistoryForDisplay,
@@ -12,8 +14,6 @@ import {
   getRecentRawHistory,
   MAX_HISTORY_TOOL_LIMIT,
 } from '@tg-bot/common'
-import type { AgentTool } from '../types'
-import { requireToolContext } from './context'
 
 // A tool result is re-sent in every later model round, and a busy chat keeps
 // thousands of messages a day.

@@ -1,6 +1,12 @@
 import { InputFile } from 'grammy/web'
+
 import type { Bot } from 'grammy/web'
 
+import { commands } from '../reply-command-names'
+import { getDailyStatistics } from './daily-statistics'
+import { getMetricsDashboardImage } from './metrics-dashboard'
+import { buildMetricsWidgetHtml } from './metrics-widget'
+import { buildStatisticsWidgetHtml } from './statistics-widget'
 import {
   formatMetricsCaption,
   formatMetricsReport,
@@ -15,10 +21,6 @@ import {
   setUserOptOut,
   trySendWidget,
 } from '@tg-bot/common'
-import { getDailyStatistics } from './daily-statistics'
-import { getMetricsDashboardImage } from './metrics-dashboard'
-import { buildMetricsWidgetHtml } from './metrics-widget'
-import { buildStatisticsWidgetHtml } from './statistics-widget'
 
 const USERNAME_REGEX = /^[A-Za-z0-9_]+$/
 const TELEGRAM_USERNAME_MIN_LENGTH = 5
@@ -64,8 +66,8 @@ export function filterMentionableUsers(users: MentionableUser[]) {
   return users.filter((user): user is { username: string } =>
     Boolean(
       user.username?.trim() &&
-        isTelegramUsername(user.username) &&
-        !user.optedOut,
+      isTelegramUsername(user.username) &&
+      !user.optedOut,
     ),
   )
 }
@@ -115,7 +117,7 @@ export function buildBatchSendOptions(
 }
 
 const setupUsersCommands = (bot: Bot) => {
-  bot.command('z', async (ctx) => {
+  bot.command(commands.statsAllTime, async (ctx) => {
     const chatId = ctx.chat?.id
     if (!chatId) return
 
@@ -149,7 +151,7 @@ const setupUsersCommands = (bot: Bot) => {
     })
   })
 
-  bot.command('s', async (ctx) => {
+  bot.command(commands.statsDay, async (ctx) => {
     const { replyId } = getCommandData(ctx.message)
     const chatName = getChatName(ctx?.chat)
     const chatId = ctx?.chat?.id ?? ''
@@ -168,7 +170,7 @@ const setupUsersCommands = (bot: Bot) => {
     })
   })
 
-  bot.command('all', async (ctx) => {
+  bot.command(commands.mentionAll, async (ctx) => {
     const { text, replyId } = getCommandData(ctx.message)
     const chatId = ctx.chat?.id
     const messageThreadId = ctx.message?.message_thread_id
@@ -178,7 +180,6 @@ const setupUsersCommands = (bot: Bot) => {
     }
 
     let mentionableUsers: Array<{ username: string }>
-    let totalMentionableUsers = 0
     try {
       mentionableUsers = filterMentionableUsers(
         await getStoredChatUsers(chatId),
@@ -188,7 +189,7 @@ const setupUsersCommands = (bot: Bot) => {
       return ctx.reply('Error while fetching users', replyOptions)
     }
 
-    totalMentionableUsers = mentionableUsers.length
+    const totalMentionableUsers = mentionableUsers.length
     const isTruncated = totalMentionableUsers > MAX_ALL_MENTION_USERS
     if (isTruncated) {
       mentionableUsers = mentionableUsers.slice(0, MAX_ALL_MENTION_USERS)
@@ -229,7 +230,7 @@ const setupUsersCommands = (bot: Bot) => {
     }
   })
 
-  bot.command('x', async (ctx) => {
+  bot.command(commands.metrics, async (ctx) => {
     if (!(await isAiAllowedChat(ctx.chat?.id))) return
     const { text, replyId } = getCommandData(ctx.message)
     const rawHours = text.trim()
@@ -273,7 +274,7 @@ const setupUsersCommands = (bot: Bot) => {
     })
   })
 
-  bot.command('all_opt_out', async (ctx) => {
+  bot.command(commands.optOut, async (ctx) => {
     const chatId = ctx.chat?.id
     const userId = ctx.from?.id
     if (!chatId || !userId) return
@@ -293,7 +294,7 @@ const setupUsersCommands = (bot: Bot) => {
     }
   })
 
-  bot.command('all_opt_in', async (ctx) => {
+  bot.command(commands.optIn, async (ctx) => {
     const chatId = ctx.chat?.id
     const userId = ctx.from?.id
     if (!chatId || !userId) return

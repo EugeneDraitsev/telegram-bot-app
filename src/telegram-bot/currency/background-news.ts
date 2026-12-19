@@ -1,8 +1,8 @@
-import { getErrorMessage, logger } from '@tg-bot/common'
 import type {
   CurrencyBackgroundNews,
   CurrencyBackgroundNewsItem,
 } from './types'
+import { getErrorMessage, logger } from '@tg-bot/common'
 
 const TAVILY_SEARCH_URL = 'https://api.tavily.com/search'
 const SEARCH_TIMEOUT_MS = 12_000

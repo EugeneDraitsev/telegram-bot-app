@@ -1,3 +1,5 @@
+import type { Message } from 'grammy/types'
+
 import { prepareAgentCommandMessage } from '../commands'
 
 describe('prepareAgentCommandMessage', () => {
@@ -6,18 +8,21 @@ describe('prepareAgentCommandMessage', () => {
     (commandName) => {
       const message = { text: 'a red fox' } as never
 
-      expect(prepareAgentCommandMessage(message, commandName)).toEqual({
+      expect(prepareAgentCommandMessage(message, commandName)).toEqual<
+        Partial<Message>
+      >({
         text: 'Generate or edit an image for this request:\na red fox',
       })
     },
   )
 
   test('preserves caption-based media commands', () => {
-    const message = { caption: 'make it blue', photo: [{}] } as never
+    const photo = [{ file_id: 'p', file_unique_id: 'u', width: 1, height: 1 }]
+    const message = { caption: 'make it blue', photo } as Message
 
-    expect(prepareAgentCommandMessage(message, 'e')).toEqual({
+    expect(prepareAgentCommandMessage(message, 'e')).toEqual<Partial<Message>>({
       caption: 'Generate or edit an image for this request:\nmake it blue',
-      photo: [{}],
+      photo,
     })
   })
 
@@ -47,7 +52,9 @@ describe('prepareAgentCommandMessage', () => {
   ])('turns /%s into an explicit media request', (commandName, instruction) => {
     const message = { text: 'neon cats' } as never
 
-    expect(prepareAgentCommandMessage(message, commandName)).toEqual({
+    expect(prepareAgentCommandMessage(message, commandName)).toEqual<
+      Partial<Message>
+    >({
       text: `${instruction}:\nneon cats`,
     })
   })
@@ -55,7 +62,9 @@ describe('prepareAgentCommandMessage', () => {
   test('makes an empty /omni command use replied-to media', () => {
     const message = { text: '' } as never
 
-    expect(prepareAgentCommandMessage(message, 'omni')).toEqual({
+    expect(prepareAgentCommandMessage(message, 'omni')).toEqual<
+      Partial<Message>
+    >({
       text: expect.stringContaining(
         'Use attached or replied-to media when available',
       ),

@@ -2,7 +2,6 @@
  * Tool for generating voice messages (TTS)
  */
 
-import { getErrorMessage } from '@tg-bot/common'
 import {
   DEFAULT_VOICE,
   generateVoice,
@@ -11,6 +10,7 @@ import {
 } from '../services/google-tts'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { getErrorMessage } from '@tg-bot/common'
 
 export const generateVoiceTool: AgentTool = {
   execution: ['after-data', 'terminal'],

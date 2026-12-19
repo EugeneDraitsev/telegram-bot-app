@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import * as client from '../client'
 import {
   clearDynamicToolsCache,
@@ -5,9 +7,9 @@ import {
   saveDynamicToolsRaw,
 } from '../dynamic-tools'
 
-const mockGet = jest.fn()
-const mockSet = jest.fn()
-const getRedisClientSpy = jest.spyOn(client, 'getRedisClient')
+const mockGet = mock()
+const mockSet = mock()
+const getRedisClientSpy = spyOn(client, 'getRedisClient')
 
 beforeEach(() => {
   clearDynamicToolsCache()

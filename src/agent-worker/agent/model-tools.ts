@@ -1,7 +1,7 @@
 import {
-  tool as defineAiTool,
-  type JSONSchema7,
   jsonSchema,
+  type JSONSchema7,
+  tool as defineAiTool,
   type ToolSet,
 } from 'ai'
 

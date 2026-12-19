@@ -1,11 +1,13 @@
+import { spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { runWithToolContext } from '../context'
 import { getHistoryTool } from '../get-history.tool'
+import * as common from '@tg-bot/common'
 
-const mockedGetRawHistory = jest.spyOn(common, 'getRawHistory')
-const mockedGetRecentRawHistory = jest.spyOn(common, 'getRecentRawHistory')
+const mockedGetRawHistory = spyOn(common, 'getRawHistory')
+const mockedGetRecentRawHistory = spyOn(common, 'getRecentRawHistory')
 
 const TEST_MESSAGE = {
   message_id: 999,

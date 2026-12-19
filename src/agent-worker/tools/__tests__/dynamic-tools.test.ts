@@ -1,15 +1,17 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { getCollectedResponses, runWithToolContext } from '../context'
 import {
   executeDynamicCommandFromMessage,
   loadDynamicTools,
 } from '../dynamic-tools'
+import * as common from '@tg-bot/common'
 
-const mockSearchWeb = jest.fn()
+const mockSearchWeb = mock()
 
-const mockedGetDynamicToolsRaw = jest.spyOn(common, 'getDynamicToolsRaw')
+const mockedGetDynamicToolsRaw = spyOn(common, 'getDynamicToolsRaw')
 
 describe('executeDynamicCommandFromMessage', () => {
   beforeEach(() => {

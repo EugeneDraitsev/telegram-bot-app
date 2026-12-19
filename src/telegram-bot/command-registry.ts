@@ -1,5 +1,4 @@
 import type { Message, MessageEntity } from 'grammy/types'
-import type { Bot } from 'grammy/web'
 
 export type CommandRegistry = {
   has(command: string): boolean
@@ -10,10 +9,6 @@ const BOT_COMMAND_REGEX = /^\/([A-Za-z0-9_]+)(?:@([A-Za-z0-9_]+))?$/
 type ParsedCommand = {
   command: string
   targetBot?: string
-}
-
-function normalizeCommand(command: string): string {
-  return command.trim().replace(/^\/+/, '').replace(/@.*/, '').toLowerCase()
 }
 
 function normalizeBotUsername(username?: string): string | undefined {
@@ -38,7 +33,7 @@ function parseEntityCommand(
   }
 
   return {
-    command: normalizeCommand(match[1]),
+    command: match[1].toLowerCase(),
     targetBot: normalizeBotUsername(match[2]),
   }
 }
@@ -71,32 +66,6 @@ export function isCommandAddressedToAnotherBot(
     parseEntityCommand(message.caption, message.caption_entities)?.targetBot
 
   return Boolean(targetBot && targetBot !== ownBot)
-}
-
-export function installCommandRegistry(
-  bot: Bot,
-  registryOnly = false,
-): Set<string> {
-  const commands = new Set<string>()
-  const originalCommand = bot.command.bind(bot) as Bot['command']
-  ;(
-    bot as unknown as {
-      command: Bot['command']
-    }
-  ).command = ((command, ...middleware) => {
-    const values = Array.isArray(command) ? command : [command]
-    for (const value of values) {
-      const normalized = normalizeCommand(String(value))
-      if (normalized) {
-        commands.add(normalized)
-      }
-    }
-
-    // At ingress even a fallthrough (e.g. a channel post) must never run a handler.
-    return registryOnly ? bot : originalCommand(command, ...middleware)
-  }) as Bot['command']
-
-  return commands
 }
 
 export function getRegisteredCommandName(
