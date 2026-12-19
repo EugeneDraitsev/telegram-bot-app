@@ -33,6 +33,7 @@ jobs:
             .layers/aot/layer.zip
             .layers/aot/webhook.zip
             .layers/aot/standalone.zip
+            .layers/aot/reply.aot
           compression-level: 0
           if-no-files-found: error
           retention-days: 3

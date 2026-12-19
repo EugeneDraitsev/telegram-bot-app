@@ -336,14 +336,25 @@ through `setup-reply-commands.ts`. The dispatch test checks that they match.
 ### Bun AOT experiment
 
 The deployed functions still use Node.js 24 on arm64. Run `bun run aot:smoke`
-to compile the webhook for the current host and exercise it against a local
-Lambda Runtime API. No AWS credentials or Telegram calls are needed.
+for compiled programs or `bun run aot:standalone` for standalone binaries.
+Both run the webhook against a local Lambda Runtime API, verify FIFO dispatch
+for every registered command, then feed the captured messages to a separately
+compiled reply worker. The worker runs each reply handler and serializes
+Telegram requests. The checks include real Sharp PNGs for `/s`, `/x` and
+currency, a private metrics widget, text fallbacks and duplicate delivery.
+The two renderer failures in the logs are intentional.
+
+The tests use synthetic data and local substitutes for Telegram, AWS, Redis
+and external providers. They stop at the queue for agent commands. The
+renderer runs outside the compiled programs. No cloud credentials are needed.
 
 On Linux arm64, `bun run aot:package` produces `.layers/aot/layer.zip`
 (the exact Bun runtime and executable bootstrap) and `webhook.zip` (the AOT
 program including the AWS SDK). Keep these two artifacts together.
 `standalone.zip` contains a self-contained executable built with `--trim`.
 The Bun AOT workflow builds all three archives without AWS permissions.
+The additional `reply.aot` artifact is a test harness with mocked providers
+and must stay out of deployment packages.
 The experimental runtime supports only the webhook's async handler and the
 context fields it uses.
 
