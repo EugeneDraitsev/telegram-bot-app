@@ -6,9 +6,9 @@ import { runWithToolContext } from '../../tools/context'
 import {
   buildCommandSafetyInput,
   checkCommandSafety,
-  COMMAND_CYBER_RISK_THRESHOLD,
   createCommandSafetyReply,
 } from '../command-safety'
+import { CYBER_RISK_THRESHOLD } from '../decisions'
 import * as modelCall from '../model-call'
 import {
   CHAT_ROLE,
@@ -48,8 +48,8 @@ describe('command cyber safety', () => {
 
   test.each([
     [0, true],
-    [COMMAND_CYBER_RISK_THRESHOLD - 0.01, true],
-    [COMMAND_CYBER_RISK_THRESHOLD, false],
+    [CYBER_RISK_THRESHOLD - 0.01, true],
+    [CYBER_RISK_THRESHOLD, false],
     [1, false],
   ])(
     'routes a valid cyber risk score %s (allowed=%s)',
@@ -113,16 +113,19 @@ describe('command cyber safety', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
-  test('treats a classifier refusal as blocked without inventing a risk score', async () => {
-    spyOn(globalThis, 'fetch').mockResolvedValue(
-      Response.json({ answers: [{ type: 'refusal', name: 'cyber_abuse' }] }),
-    )
-    await expect(checkCommandSafety(message, 'q')).resolves.toEqual({
-      allowed: false,
-      cyberRisk: null,
-      reason: 'classifier_refusal',
-    })
-  })
+  test.each(['cyber_abuse', null])(
+    'treats a refusal with name %s as blocked without inventing a risk score',
+    async (name) => {
+      spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ answers: [{ type: 'refusal', name }] }),
+      )
+      await expect(checkCommandSafety(message, 'q')).resolves.toEqual({
+        allowed: false,
+        cyberRisk: null,
+        reason: 'classifier_refusal',
+      })
+    },
+  )
 
   test.each([
     { answers: [] },

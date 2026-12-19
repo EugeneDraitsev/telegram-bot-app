@@ -5,6 +5,7 @@ import type { Message } from 'grammy/types'
 import * as recordings from '../../services/recording-understanding'
 import * as agentTools from '../../tools'
 import { runAgenticLoop } from '../agentic-loop'
+import * as commandSafety from '../command-safety'
 import * as delivery from '../delivery'
 import * as replyGate from '../reply-gate'
 import {
@@ -76,6 +77,80 @@ describe('runAgenticLoop · context and delivery', () => {
     expect(delivery.sendResponses).not.toHaveBeenCalled()
     expect(loadMedia).not.toHaveBeenCalled()
   })
+
+  test('one high-risk gate decision stops an addressed message before generation or tools', async () => {
+    spyOn(replyGate, 'shouldEngageWithMessage').mockRestore()
+    const send = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        answers: [
+          { type: 'predicate', name: 'cyber_abuse', probability: 0.9 },
+          { type: 'predicate', name: 'should_reply', probability: 1 },
+        ],
+      }),
+    )
+    const model = mockModel()
+    const api = createApi()
+    const loadMedia = mock()
+    const key = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'test-key'
+    try {
+      await runAgenticLoop(createMessage(), api, undefined, undefined, {
+        loadMedia,
+      })
+    } finally {
+      if (key === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = key
+    }
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0][0]).toBe('https://api.openai.com/v1/decisions')
+    expect(commandSafety.checkCommandSafety).not.toHaveBeenCalled()
+    expect(loadMedia).not.toHaveBeenCalled()
+    expect(api.setMessageReaction).not.toHaveBeenCalled()
+    expect(model).not.toHaveBeenCalled()
+    expect(agentTools.getAgentTools).not.toHaveBeenCalled()
+    expect(delivery.sendResponses).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    [7, false, false],
+    [456, true, false],
+    [1234, true, true],
+  ] as const)(
+    'only treats a preceding message from our bot as its answer (sender %s)',
+    async (id, isBot, expected) => {
+      const question = {
+        ...createMessage('бот, где прошел финал?'),
+        message_id: 8,
+      }
+      const previous = {
+        ...createMessage('вроде в Лондоне'),
+        message_id: 9,
+        from: { id, is_bot: isBot, first_name: 'A' },
+      }
+      spyOn(common, 'getRecentRawHistory').mockResolvedValue([
+        question,
+        previous,
+      ])
+      const gate = spyOn(
+        replyGate,
+        'shouldEngageWithMessage',
+      ).mockResolvedValue(false)
+      await runAgenticLoop(
+        createMessage('или в Париже'),
+        createApi(),
+        undefined,
+        { id: 1234 },
+      )
+      expect(gate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          previousMessageFromOurBot: expected,
+          textContent: 'или в Париже',
+          recentHistory: expect.stringContaining(question.text!),
+        }),
+      )
+    },
+  )
 
   test('reuses one history read for the gate and the longer answer context', async () => {
     const message = { ...createMessage(), message_id: 20 }
