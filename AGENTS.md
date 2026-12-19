@@ -62,9 +62,10 @@
   their service, which owns their provider-specific fallbacks.
 
 ## Agent Context and Tools
-- Read history once for the initial decision and response. Use an exclusive
-  upper bound at the incoming Telegram message before applying the Redis limit.
-  The activity queue can already contain newer messages. Apply the same bound
+- Share one history snapshot between the initial decision and response. The
+  activity queue can already contain newer messages. Include the whole request
+  second in the Redis range, then use the full Telegram id to exclude the
+  request and later messages before limiting the result. Apply the same rule
   to history tools. Album lookup must still find later siblings.
 - The reply gate uses chat and global memory plus the last 10 message previews.
   Earlier mentions give context only. Classify the current request. The main

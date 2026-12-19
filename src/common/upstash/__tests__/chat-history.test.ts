@@ -219,38 +219,49 @@ describe('getRecentRawHistory', () => {
     ])
   })
 
-  test('excludes later messages when the same-second score wraps', async () => {
-    const request = createMessage(999_999, {
-      date: Math.floor(Date.now() / 1000) - 30,
+  test('keeps preceding ids across a score wrap before limiting recent or full history', async () => {
+    const date = Math.floor(Date.now() / 1000) - 30
+    const messages = [999_998, 999_999, 1_000_000, 1_000_001, 1_000_002].map(
+      (id) => createMessage(id, { date }),
+    )
+    for (const message of messages) await saveMessage(message, 777)
+
+    // Apply the stored scores, Redis range and LIMIT before returning rows.
+    const entries = mockZadd.mock.calls
+      .map(([, , entry]) => entry)
+      .sort((a, b) => a.score - b.score)
+    mockZrange.mockImplementation((_key, from, to, { rev, count }) => {
+      const upper = rev ? from : to
+      const rows = entries.filter(({ score }) => score < Number(upper.slice(1)))
+      return (rev ? rows.reverse() : rows)
+        .slice(0, count)
+        .map(({ member }) => JSON.parse(member))
     })
-    const earlier = createMessage(999_998, { date: request.date })
-    const later = createMessage(1_000_000, { date: request.date })
-    mockZrange.mockResolvedValue([earlier, later])
-    expect(await getRecentRawHistory(777, 40, request)).toEqual([earlier])
+
+    expect(await getRecentRawHistory(777, 1, messages[2])).toEqual([
+      messages[1],
+    ])
+    expect(await getRecentRawHistory(777, 1, messages[3])).toEqual([
+      messages[2],
+    ])
+    expect(await getRawHistory(777, messages[3])).toEqual(messages.slice(0, 3))
+    expect(await getRecentRawHistory(777, 1, messages[1])).toEqual([
+      messages[0],
+    ])
   })
 
-  test('bounds recent and full history before the request even in the same second', async () => {
-    const current = createMessage(10, {
-      date: Math.floor(Date.now() / 1000) - 30,
-    })
-    const previous = createMessage(9, { date: current.date })
-    const until = '(' + (current.date * 1000 + 10 / 1000)
-    mockZrange.mockResolvedValue([previous])
-
-    expect(await getRecentRawHistory(777, 1, current)).toEqual([previous])
-    expect(await getRawHistory(777, current)).toEqual([previous])
-    expect(mockZrange.mock.calls[0]).toEqual([
-      'chat-history:777',
-      until,
-      expect.any(Number),
-      { byScore: true, rev: true, offset: 0, count: 1 },
-    ])
-    expect(mockZrange.mock.calls[1]).toEqual([
-      'chat-history:777',
-      expect.any(Number),
-      until,
-      { byScore: true },
-    ])
+  test('later same-second messages cannot fill the requested page', async () => {
+    const date = Math.floor(Date.now() / 1000) - 30
+    const current = createMessage(10, { date })
+    const earlier = createMessage(9, { date: date - 1 })
+    const rows = [14, 13, 12, 11, 10]
+      .map((id) => createMessage(id, { date }))
+      .concat(earlier)
+    mockZrange.mockImplementation((_key, _from, _to, { count }) =>
+      rows.slice(0, count),
+    )
+    expect(await getRecentRawHistory(777, 1, current)).toEqual([earlier])
+    expect(mockZrange.mock.calls[0][1]).toBe('(' + (date + 1) * 1000)
   })
 
   test('limits the visible window without write-amplifying reads', async () => {

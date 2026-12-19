@@ -135,9 +135,8 @@ function getHistoryLineText(message: Message): string {
  * process it, tie-broken by message id. Together with ZADD NX this makes a
  * replay a true no-op instead of moving an old message to the end of history.
  *
- * The tie-breaker mirrors getChatEventSortKey: any modulo inverts the pair that
- * straddles its boundary, so it is kept wide enough that two messages one
- * second apart can never land on opposite sides of one.
+ * Only the last six digits fit in the fractional part of a second here.
+ * Readers must use the full id to order messages within a second.
  */
 function getHistoryScore(message: Message): number {
   const dateMs = (message.date ?? 0) * 1000
@@ -204,30 +203,40 @@ async function readRawHistory(
     const normalizedLimit = normalizeRawHistoryLimit(limit)
     const now = Date.now()
     const since = now - TTL_MS
-    // Activity can run ahead of the agent. Apply the exclusive bound before
-    // LIMIT so later messages cannot displace the conversation being answered.
-    const until = before?.date ? (`(${getHistoryScore(before)}` as const) : now
-    const [from, to, options] = normalizedLimit
-      ? ([
-          until,
-          since,
-          { byScore: true, rev: true, offset: 0, count: normalizedLimit },
-        ] as const)
-      : ([since, until, { byScore: true }] as const)
+    // Scores wrap at every millionth id. Include the whole request second
+    // and use the full Telegram id to decide what actually came before it.
+    const until = before?.date ? (`(${(before.date + 1) * 1000}` as const) : now
+    // Leave room for the request itself and one row from an older second.
+    let count =
+      normalizedLimit && before?.date ? normalizedLimit + 2 : normalizedLimit
+    while (true) {
+      const rows = count
+        ? await redis.zrange<Message[]>(key, until, since, {
+            byScore: true,
+            rev: true,
+            offset: 0,
+            count,
+          })
+        : await redis.zrange<Message[]>(key, since, until, { byScore: true })
+      if (!before) return count ? rows.reverse() : rows
 
-    // The score range enforces the exact visible 24-hour window. Physical
-    // retention is maintained periodically on writes.
-    const rawMessages = await redis.zrange<Message[]>(key, from, to, options)
-    // The score uses only the low six digits of the id within a second.
-    const visible = before
-      ? rawMessages.filter((m) =>
+      const visible = rows
+        .filter((m) =>
           before.date && m.date !== before.date
             ? m.date < before.date
             : m.message_id < before.message_id,
         )
-      : rawMessages
+        .sort((a, b) => a.date - b.date || a.message_id - b.message_id)
+      if (!normalizedLimit || !count) return visible
 
-    return normalizedLimit ? visible.reverse() : visible
+      // Widen only if later messages crowded out the page or the oldest
+      // requested second is incomplete and could contain higher ids.
+      const first = visible.at(-normalizedLimit)
+      if (rows.length < count || (first && first.date > rows[count - 1].date)) {
+        return visible.slice(-normalizedLimit)
+      }
+      count *= 2
+    }
   } catch (error) {
     logger.error({ error }, 'Error getting raw chat history')
     return []
