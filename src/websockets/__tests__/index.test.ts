@@ -402,7 +402,19 @@ describe('websocket handlers', () => {
     const response = await stats(createStatsEvent({ chatId: '123' }))
 
     expect(response.statusCode).toBe(200)
-    expect(dynamoSendSpy).toHaveBeenCalledTimes(3)
+    // Chart counts may be cached. A snapshot failure must never delete the subscription.
+    const writes = dynamoSendSpy.mock.calls
+      .map(([command]) => command.input)
+      .filter(
+        (input) =>
+          'TableName' in input && input.TableName === connectionsTableName,
+      )
+    expect(writes).toEqual([
+      expect.objectContaining({
+        Key: { connectionId: 'connection-1' },
+        UpdateExpression: 'SET chatId = :chatId, #ttl = :ttl',
+      }),
+    ])
     expect(apiSendSpy).not.toHaveBeenCalled()
   })
 

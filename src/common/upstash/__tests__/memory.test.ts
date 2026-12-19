@@ -14,16 +14,17 @@ import {
 const mockGet = mock()
 const mockSet = mock()
 
-spyOn(client, 'getRedisClient').mockReturnValue({
-  get: mockGet,
-  set: mockSet,
-} as unknown as ReturnType<typeof client.getRedisClient>)
-
 beforeEach(() => {
+  spyOn(client, 'getRedisClient').mockReturnValue({
+    get: mockGet,
+    set: mockSet,
+  } as unknown as ReturnType<typeof client.getRedisClient>)
   clearMemoryCache()
   mockGet.mockReset()
   mockSet.mockReset()
 })
+
+afterEach(() => mock.restore())
 
 describe('chatMemoryKey', () => {
   test('should build correct key with number chatId', () => {

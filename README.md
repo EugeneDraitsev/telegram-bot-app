@@ -341,9 +341,38 @@ Lambda Runtime API. No AWS credentials or Telegram calls are needed.
 
 On Linux arm64, `bun run aot:package` produces `.layers/aot/layer.zip`
 (the exact Bun runtime and executable bootstrap) and `webhook.zip` (the AOT
-program including the AWS SDK). Keep them together. The Bun AOT workflow
-builds the pair without AWS permissions. The experimental runtime supports
-only the webhook's async handler and the context fields it uses.
+program including the AWS SDK). Keep these two artifacts together.
+`standalone.zip` contains a self-contained executable built with `--trim`.
+The Bun AOT workflow builds all three archives without AWS permissions.
+The experimental runtime supports only the webhook's async handler and the
+context fields it uses.
+
+To benchmark the same revision, run `bun run build` and put all three Linux
+archives in `.layers/aot/`. Use the AWS CLI and SDK with the same account.
+`bun run aot:benchmark --run` creates three temporary 512 MB arm64 functions,
+one layer, a private S3 bucket and an execution role without attached policies
+in eu-central-1. It makes 180 billable invocations, then deletes the resources.
+If interrupted, use the printed `tg-bun-probe-` name to identify any leftovers.
+
+The probe sends a synthetic Telegram update without a message. It exercises
+webhook startup, authentication and parsing, with no queue writes, model
+calls or live bot credentials. Each function receives 20 rounds of three
+calls. An environment variable changes between rounds. Lambda REPORT lines
+identify actual cold starts. Output pairs are p50 and p95. Total time is
+initialization plus handler duration and excludes API Gateway and transit.
+
+The initial comparison with Bun 1.5.0 on the slim webhook measured 20 cold
+and 40 warm calls per variant. Each row uses the same 512 MB allocation.
+
+| Runtime | Cold total p50 / p95 (ms) | Warm total p50 / p95 (ms) | Peak memory p50 (MB) |
+| --- | ---: | ---: | ---: |
+| Node.js 24 | 293.55 / 383.92 | 1.88 / 2.11 | 102 |
+| Bun standalone | 310.41 / 322.41 | 1.14 / 1.28 | 58 |
+| Bun layer | 327.12 / 395.55 | 1.14 / 1.36 | 60 |
+
+Median warm billed time was 2 ms for all three. The small cold sample and
+absence of real message traffic limit what these results say about tail
+latency and costs in production.
 
 ## Related projects
 

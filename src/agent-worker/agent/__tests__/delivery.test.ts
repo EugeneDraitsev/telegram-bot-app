@@ -3,21 +3,6 @@ import { mock, spyOn } from 'bun:test'
 import type { TelegramApi } from '../../types'
 import * as common from '@tg-bot/common'
 
-type TestTelegramApi = TelegramApi & {
-  sendMessage: ReturnType<typeof mock>
-  sendPhoto: ReturnType<typeof mock>
-  sendAudio: ReturnType<typeof mock>
-  sendDocument: ReturnType<typeof mock>
-  sendVoice: ReturnType<typeof mock>
-  sendVideo: ReturnType<typeof mock>
-  sendAnimation: ReturnType<typeof mock>
-  sendSticker: ReturnType<typeof mock>
-  sendDice: ReturnType<typeof mock>
-  sendChatAction: ReturnType<typeof mock>
-  sendRichMessage: ReturnType<typeof mock>
-  sendRichMessageDraft: ReturnType<typeof mock>
-}
-
 const mockSendRichMessageWithFallback = spyOn(
   common,
   'sendRichMessageWithFallback',
@@ -35,7 +20,7 @@ afterAll(() => {
 
 import { sendResponses } from '../delivery'
 
-function createApi(): TestTelegramApi {
+function createApi() {
   return {
     getChatMember: mock(),
     getFile: mock(),
@@ -51,7 +36,7 @@ function createApi(): TestTelegramApi {
     sendSticker: mock().mockResolvedValue({ message_id: 6 }),
     sendDice: mock().mockResolvedValue({ message_id: 7 }),
     sendChatAction: mock(),
-  }
+  } satisfies TelegramApi
 }
 
 function createMissingReplyError() {

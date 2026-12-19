@@ -282,6 +282,14 @@ describe('admin API chat directory', () => {
     }
   })
 
+  // The warm directory cache survives between cases. Advance past its TTL
+  // before each scan test, regardless of which case ran first.
+  let scanTime = Date.now()
+  function expireScanCache() {
+    scanTime += 60_001
+    spyOn(Date, 'now').mockReturnValue(scanTime)
+  }
+
   test('caches admin scans and invalidates configuration rows after a write', async () => {
     const token = await signSession('42', 'Owner')
     const scanSpy = spyOn(common, 'dynamoScanAll').mockResolvedValue([])
@@ -296,7 +304,7 @@ describe('admin API chat directory', () => {
         version: 1,
       },
     })
-    const nowSpy = spyOn(Date, 'now').mockReturnValue(10_000)
+    expireScanCache()
     const authenticatedEvent = event({
       headers: { authorization: `Bearer ${token}` },
     })
@@ -328,7 +336,7 @@ describe('admin API chat directory', () => {
       expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(2)
       expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(1)
 
-      nowSpy.mockReturnValue(70_001)
+      expireScanCache()
       expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
       expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(3)
       expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(2)
@@ -339,6 +347,7 @@ describe('admin API chat directory', () => {
 
   test('invalidates cached configuration rows after a write conflict', async () => {
     const token = await signSession('42', 'Owner')
+    expireScanCache()
     const scanSpy = spyOn(common, 'dynamoScanAll').mockResolvedValue([])
     spyOn(common, 'setChatConfigurationFlags').mockResolvedValue({
       conflict: true,
