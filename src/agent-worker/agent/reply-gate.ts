@@ -81,7 +81,9 @@ export async function shouldEngageWithMessage(params: {
       forwarded: Boolean(message.forward_origin),
       memory: memoryBlock,
       recentHistory: params.recentHistory || undefined,
-      repliedToMessage: getMessageContextText(message.reply_to_message),
+      repliedToMessage: message.reply_to_message
+        ? getMessageContextText(message.reply_to_message) || '[No message text]'
+        : undefined,
       currentRequest: textContent || '[media without text]',
     }),
   })

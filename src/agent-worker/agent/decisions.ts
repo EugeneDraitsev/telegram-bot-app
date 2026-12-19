@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 
 import type { Message } from 'grammy/types'
@@ -50,6 +51,18 @@ type DecisionRequest = {
   | { kind: 'reply_gate'; replyInstructions: string }
 )
 
+function retryDelayMs(headers: Headers) {
+  const after = headers.get('retry-after')
+  if (after) {
+    const ms = Number.isFinite(Number(after))
+      ? Number(after) * 1000
+      : Date.parse(after) - Date.now()
+    if (Number.isFinite(ms)) return Math.max(0, ms)
+  }
+  // Spread retries across concurrent chats when the API gives no delay.
+  return 150 + Math.random() * 200
+}
+
 /** Both predicates evaluate the same input. A refusal never counts as a low risk score. */
 export async function requestDecisions(request: DecisionRequest) {
   const startedAt = Date.now()
@@ -98,21 +111,23 @@ export async function requestDecisions(request: DecisionRequest) {
         body,
       })
     let response = await send()
-    // Only explicit commands retry a transient failure, within the same deadline.
-    if (
-      kind === 'command_safety' &&
-      (response.status === 429 || response.status >= 500)
-    ) {
-      response = await send()
+    // Both attempts share the original deadline. Never retry a refusal.
+    if (response.status === 429 || response.status >= 500) {
+      const delay = retryDelayMs(response.headers)
+      await response.body?.cancel()
+      if (Date.now() + delay < startedAt + timeoutMs) {
+        await sleep(delay, undefined, { signal })
+        response = await send()
+      }
     }
     if (!response.ok)
       throw new Error(`Decisions API returned HTTP ${response.status}`)
 
     const { answers } = responseSchema.parse(await response.json())
-    // The API guarantees question order. Reject missing, extra or mismatched scores.
+    // Answers follow question order. Only refusals can have a null name.
     if (
       answers.length !== questions.length ||
-      answers.some((a, i) => a.name !== questions[i].name)
+      answers.some((a, i) => a.name !== null && a.name !== questions[i].name)
     ) {
       throw new Error(
         'Decisions answers did not match the requested predicates',

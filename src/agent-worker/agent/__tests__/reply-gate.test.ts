@@ -153,10 +153,15 @@ describe('shouldEngageWithMessage', () => {
   test.each([
     [{ type: 'refusal', name: 'cyber_abuse' }, reply(1)],
     [risk(0), { type: 'refusal', name: 'should_reply' }],
+    [{ type: 'refusal', name: null }, reply(1)],
+    [risk(0), { type: 'refusal', name: null }],
   ])('a refusal from either predicate blocks engagement', async (a, b) => {
     send.mockResolvedValueOnce(Response.json({ answers: [a, b] }))
     await expect(classify(message.text!)).resolves.toBe(false)
     expect(send).toHaveBeenCalledTimes(1)
+    expect(common.recordMetric).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true }),
+    )
     expect(ai.generateText).not.toHaveBeenCalled()
   })
 
@@ -184,11 +189,41 @@ describe('shouldEngageWithMessage', () => {
     )
   })
 
-  test('fails closed without retries or a generation fallback on errors', async () => {
+  test.each([429, 503])(
+    'retries HTTP %s once with both questions and the original deadline',
+    async (status) => {
+      send
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(response(0, 1))
+      await expect(classify(message.text!)).resolves.toBe(true)
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(request(1).body).toEqual(request().body)
+      expect(request(1).options?.signal).toBe(request().options?.signal)
+      expect(common.recordMetric).toHaveBeenCalledTimes(1)
+      expect(ai.generateText).not.toHaveBeenCalled()
+    },
+  )
+
+  test('skips a retry that would outlast the gate deadline', async () => {
+    send.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '60' } }),
+    )
+    await expect(classify(message.text!)).resolves.toBe(false)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test('stops after the second transient failure', async () => {
+    send.mockResolvedValue(new Response(null, { status: 503 }))
+    await expect(classify(message.text!)).resolves.toBe(false)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(ai.generateText).not.toHaveBeenCalled()
+  })
+
+  test('does not retry a timeout, client error or malformed response', async () => {
     send
       .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
-      .mockResolvedValueOnce(new Response(null, { status: 429 }))
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(new Response('invalid json'))
     for (let i = 1; i <= 4; i++) {
       await expect(classify(message.text!)).resolves.toBe(false)
@@ -196,6 +231,19 @@ describe('shouldEngageWithMessage', () => {
       expect(common.recordMetric).toHaveBeenCalledTimes(i)
     }
     expect(ai.generateText).not.toHaveBeenCalled()
+  })
+
+  test('distinguishes a reply to a captionless photo from a standalone message', async () => {
+    const text = 'бот, его вставь'
+    await classify(text)
+    expect(request().input.repliedToMessage).toBeUndefined()
+    send.mockResolvedValueOnce(response(0, 1))
+    await classify(text, {
+      from: { id: 99, is_bot: false },
+      photo: [{ file_id: 'photo' }],
+    })
+    expect(request(1).input.repliedToMessage).toBe('[No message text]')
+    expect(request(1).input.isReplyToOurBot).toBe(false)
   })
 
   test('gates a private forward with a third-party bot caption separately from its reply', async () => {
