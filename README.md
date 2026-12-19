@@ -1,6 +1,6 @@
 # AWS serverless Telegram bot
 
-[![serverless](https://img.shields.io/badge/serveless-v4-blue)](http://www.serverless.com)
+[![serverless](https://img.shields.io/badge/serverless-v4-blue)](http://www.serverless.com)
 [![Deploy Latest Main](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/deploy.yml)
 [![CodeQL status](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/codeql.yml/badge.svg?branch=main&event=push)](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/codeql.yml)
 
@@ -11,7 +11,9 @@ and [Serverless Framework](https://github.com/serverless/serverless).
 
 ## Architecture
 
-Everything at a glance:
+The Node.js 24 webhook routes messages by command name. Separate Lambda
+workers load the handlers. CloudWatch and SNS alert on ingress failures,
+configuration read errors, failed digests and dead-letter queues.
 
 <a href=".github/architecture-overview-light.svg">
   <picture>
@@ -22,8 +24,8 @@ Everything at a glance:
 
 ### Message path
 
-How one Telegram update becomes a reply. Configuration, state and alarms are
-shown in the overview above:
+Each queue processes one message at a time per chat. Disabled chats skip the
+agent queue. Successful replies go back to the activity queue for history only.
 
 <a href=".github/architecture-message-path-light.svg">
   <picture>
@@ -32,23 +34,24 @@ shown in the overview above:
   </picture>
 </a>
 
-
 ### Command safety
 
-Agent commands pass the cyber check before the main model or tools:
+Registered agent commands skip the reply gate. The safety check runs before
+dynamic commands, chat generation and tools. New transcripts trigger a second
+check in context.
 
-<p align="center">
 <a href=".github/architecture-command-safety-light.svg">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/architecture-command-safety-dark.svg">
-    <img alt="Command cyber-safety flow" src=".github/architecture-command-safety-light.svg" width="480">
+    <img alt="Command cyber-safety flow" src=".github/architecture-command-safety-light.svg">
   </picture>
 </a>
-</p>
 
 ### Statistics and live UI
 
-What the activity worker writes and how the stats page stays live:
+`/s` sends a 24-hour chart and a signed link. The statistics page verifies
+access through the WebSocket API, then receives the initial snapshot and live
+updates. The activity worker skips broadcasts when it finds no subscribers.
 
 <a href=".github/architecture-stats-ui-light.svg">
   <picture>
@@ -149,8 +152,8 @@ lambda once the generation slot is claimed. The clip is also centre-cropped to
 the 9:16 or 16:9 frame the generation was asked for, because Omni outputs
 nothing else and would otherwise re-frame a square video note on its own.
 Padding is avoided on purpose: a generator copies black bars into its output.
-The ffmpeg layer is built by `bun run prepare:ffmpeg-layer`, which `build` and
-`deploy` run for you.
+`bun run prepare:layers` builds both the Sharp and FFmpeg layers. The `build`
+and `deploy` scripts run it automatically.
 
 Delivery uses Telegram's native media methods with document fallback. Google
 media calls use `GEMINI_API_KEY`

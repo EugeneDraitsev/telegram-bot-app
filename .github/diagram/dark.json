@@ -1,5 +1,7 @@
 {
   "theme": "base",
+  "deterministicIds": true,
+  "deterministicIDSeed": "telegram",
   "themeVariables": {
     "fontFamily": "Segoe UI, Helvetica, Arial, sans-serif",
     "fontSize": "20px",
@@ -12,10 +14,10 @@
     "clusterBorder": "#6e7681"
   },
   "flowchart": {
-    "nodeSpacing": 24,
-    "rankSpacing": 44,
+    "nodeSpacing": 22,
+    "rankSpacing": 24,
     "padding": 6,
-    "wrappingWidth": 200,
+    "wrappingWidth": 260,
     "diagramPadding": 8,
     "htmlLabels": false
   }

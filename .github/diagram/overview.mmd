@@ -6,38 +6,29 @@ config:
     nodePlacementStrategy: BRANDES_KOEPF
 ---
 flowchart TB
-  TGIN@{ icon: "logos:telegram", label: "Telegram update", h: 48 }
-  CRON@{ icon: "logos:aws-eventbridge", label: "currency-scheduler<br/>Mon-Fri 9:00 / 17:00", h: 36 }
+  TG@{ icon: "logos:telegram", label: "Telegram", h: 44 }
+  ADMIN@{ icon: "logos:aws-api-gateway", label: "Admin API<br/>Telegram login", h: 38 }
+  BOT@{ icon: "logos:aws-lambda", label: "Webhook<br/>verify and route", h: 40 }
+  CFG@{ icon: "logos:aws-dynamodb", label: "AI access<br/>owner + chat admin", h: 36 }
+  Q@{ icon: "logos:aws-sqs", label: "Three FIFO queues<br/>with dead letters", h: 40 }
+  W@{ icon: "logos:aws-lambda", label: "Activity · Reply · Agent<br/>Node.js 24 · ARM64", h: 44 }
+  CRON@{ icon: "logos:aws-eventbridge", label: "Currency digest<br/>weekdays at 09:00<br/>and 17:00 UTC", h: 36 }
+  AI["AI and APIs<br/>chat · search"]:::ext
+  REDIS@{ icon: "logos:redis", label: "Upstash Redis<br/>leases · memory<br/>history · metrics", h: 36 }
+  DDB@{ icon: "logos:aws-dynamodb", label: "DynamoDB<br/>events · counts<br/>subscriptions", h: 36 }
+  MEDIA@{ icon: "logos:aws-lambda", label: "Sharp · FFmpeg<br/>charts · video", h: 36 }
+  UI@{ icon: "logos:aws-api-gateway", label: "Live statistics<br/>WebSocket API", h: 36 }
+  OUT@{ icon: "logos:telegram", label: "Replies", h: 40 }
 
-  BOT@{ icon: "logos:aws-lambda", label: "webhook ingress<br/>routing only · returns in seconds", h: 44 }
-  CFG@{ icon: "logos:aws-dynamodb", label: "chat-configuration<br/>allow + toggle · fails closed<br/>re-checked in the agent worker", h: 40 }
-  Q@{ icon: "logos:aws-sqs", label: "3 FIFO queues + DLQs<br/>ordered per chat", h: 42 }
-  W@{ icon: "logos:aws-lambda", label: "3 async workers<br/>activity · reply · agent", h: 44 }
-
-  AIB@{ icon: "simple-icons:openai", label: "AI models + external APIs<br/>Luna · Astra · Gemini<br/>checks · search · media", h: 40 }
-  REDIS@{ icon: "logos:redis", label: "Upstash Redis<br/>memory · history · metrics · leases", h: 40 }
-  DDB@{ icon: "logos:aws-dynamodb", label: "DynamoDB<br/>stats · chat events<br/>ws connections", h: 40 }
-  IMG@{ icon: "logos:aws-lambda", label: "sharp-renderer<br/>SVG → PNG", h: 40 }
-
-  UI@{ icon: "simple-icons:nextdotjs", label: "private live-stats UI<br/>WebSocket API + Next.js", h: 40 }
-  ALERT["CloudWatch + SNS<br/>DLQ and config-read alarms"]:::alert
-  TGOUT@{ icon: "logos:telegram", label: "Telegram reply", h: 48 }
-
-  TGIN ==>|"webhook"| BOT
-  BOT -->|"enabled check"| CFG
-  BOT ==>|"every update"| Q
+  TG ==> BOT
+  ADMIN --> CFG
+  BOT -->|"agent access"| CFG
+  BOT ==> Q
   Q ==> W
-  Q -.-> ALERT
-  CFG -.-> ALERT
-  W <==>|"classify · generate"| AIB
-  W <-->|"state"| REDIS
-  W <-->|"stats · events"| DDB
-  W <-.->|"render PNG"| IMG
-  W ==>|"reply"| TGOUT
-  W -.->|"stats fanout"| UI
-  UI <-->|"chat stats"| DDB
-  IMG ==>|"PNG"| TGOUT
-  CRON ==>|"currency digest"| TGOUT
-  CRON <-.-> IMG
+  W <--> REDIS & DDB & AI
+  W <--> MEDIA
+  W ==> OUT
+  DDB <--> UI
+  CRON ==> OUT
 
-  classDef alert fill:#8b4a52,stroke:#63343a,color:#ffffff,font-weight:bold
+  classDef ext fill:#08755f,stroke:#065f46,color:#fff

@@ -1,19 +1,29 @@
 ---
 config:
   layout: elk
+  elk:
+    mergeEdges: true
+    nodePlacementStrategy: BRANDES_KOEPF
 ---
 flowchart TB
-  CMD["Agent command<br/>e.g. /q or /o"]:::step
-  CHECK["Luna · Decisions API<br/>original text + reply"]:::step
-  RUN["Continue processing<br/>commands · Astra · tools"]:::allow
-  REFUSE["Short refusal<br/>Luna / Gemini Lite"]:::deny
-  RETRY["Ask to retry later"]:::step
+  CMD["Registered agent command"]:::step
+  TEXT["Check request, reply target<br/>and up to 10 history lines"]:::step
+  RECORD["Inspect attached recordings"]:::step
+  AGAIN["Check new transcripts and<br/>video observations in context"]:::step
+  RUN["Try dynamic commands<br/>then chat and tools"]:::allow
+  REFUSE["Send a short refusal"]:::deny
+  RETRY["Ask to retry later"]:::deny
+  STOP["Stop processing"]:::step
 
-  CMD --> CHECK
-  CHECK -->|"score < 0.5"| RUN
-  CHECK -->|"score ≥ 0.5 / refusal"| REFUSE
-  CHECK -->|"error / timeout"| RETRY
+  CMD ==> TEXT
+  TEXT -->|"risk below 0.5"| RECORD
+  RECORD -->|"no new observations"| RUN
+  RECORD -->|"new observations"| AGAIN
+  AGAIN -->|"risk below 0.5"| RUN
+  TEXT & AGAIN -->|"blocked or unavailable"| STOP
+  STOP -->|"risk ≥ 0.5 or refusal"| REFUSE
+  STOP -->|"error or timeout"| RETRY
 
-  classDef step fill:transparent,stroke:#6e7681
-  classDef allow fill:#059669,stroke:#064e3b,color:#ffffff
-  classDef deny fill:#8b4a52,stroke:#63343a,color:#ffffff
+  classDef step fill:transparent,stroke:#8793a1
+  classDef allow fill:#08755f,stroke:#065f46,color:#fff
+  classDef deny fill:#89404c,stroke:#743340,color:#fff
