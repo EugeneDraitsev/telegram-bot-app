@@ -11,7 +11,6 @@ import {
   runWithToolContext,
   takePendingModelInspectionMedia,
   trackToolModelCall,
-  withToolMediaBuffers,
 } from '../context'
 import type { MediaBuffer } from '@tg-bot/common'
 import { logger } from '@tg-bot/common'
@@ -87,21 +86,6 @@ describe('tool context', () => {
 
     await runWithToolContext(message, undefined, async () => {
       expect(() => claimGeneratedMedia()).not.toThrow()
-    })
-  })
-
-  test('scopes media buffer override and restores the previous context', async () => {
-    const initialMedia = [image('initial')]
-    const scopedMedia = [image('scoped')]
-
-    await runWithToolContext(message, initialMedia, async () => {
-      expect(requireToolContext().mediaBuffers).toBe(initialMedia)
-
-      await withToolMediaBuffers(scopedMedia, async () => {
-        expect(requireToolContext().mediaBuffers).toBe(scopedMedia)
-      })
-
-      expect(requireToolContext().mediaBuffers).toBe(initialMedia)
     })
   })
 

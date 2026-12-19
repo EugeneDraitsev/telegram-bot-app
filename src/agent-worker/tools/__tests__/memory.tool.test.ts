@@ -2,7 +2,7 @@ import { spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
-import { runWithToolContext, setToolChatMemory } from '../context'
+import { requireToolContext, runWithToolContext } from '../context'
 import { updateMemoryTool } from '../memory.tool'
 import * as common from '@tg-bot/common'
 
@@ -43,7 +43,7 @@ describe('updateMemoryTool', () => {
 
     await runWithToolContext(message, undefined, async () => {
       // A failed or stale preload showed the model empty memory.
-      setToolChatMemory('')
+      requireToolContext().chatMemory = ''
       await expect(
         updateMemoryTool.execute({ content: '- Bob likes coffee' }),
       ).rejects.toThrow('Current memory:\n- Alice likes tea')

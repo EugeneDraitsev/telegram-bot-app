@@ -1,8 +1,7 @@
 /**
  * Agent tools.
  *
- * All tools are pure: they collect data and responses, but do not send
- * Telegram messages directly.
+ * Tools return data and optional Telegram responses for the loop to deliver.
  */
 
 import type { Chat } from 'grammy/types'
@@ -39,8 +38,6 @@ import { webSearchTool } from './web-search.tool'
 export type { RegisteredToolMedia } from './context'
 // Context management
 export {
-  addResponse,
-  getCollectedResponses,
   getToolMetricAttribution,
   MAX_MODEL_INSPECTION_MEDIA,
   queueModelInspectionMedia,
@@ -48,11 +45,8 @@ export {
   requireToolContext,
   runWithToolCallContext,
   runWithToolContext,
-  setToolChatMemory,
-  setToolHistoryMessages,
   takePendingModelInspectionMedia,
   trackToolModelCall,
-  withToolMediaBuffers,
 } from './context'
 export { executeDynamicCommandFromMessage }
 

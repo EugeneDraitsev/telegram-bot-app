@@ -2,15 +2,14 @@
  * Tool for rendering model-authored SVG into a Telegram-ready PNG.
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { getErrorMessage, renderSharpImage } from '@tg-bot/common'
 
 function getString(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() : undefined
 }
 
-export const renderSvgTool: AgentTool = {
+export const renderSvgTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   timeoutMs: 30_000,
   declaration: {
@@ -51,8 +50,6 @@ export const renderSvgTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     const svg = getString(args.svg)
     if (!svg) {
       throw new Error('Error rendering SVG: svg cannot be empty')
@@ -69,13 +66,16 @@ export const renderSvgTool: AgentTool = {
         { customEndpoint: true },
       )
 
-      addResponse({
-        type: 'image',
-        buffer: image,
-        caption: getString(args.caption)?.slice(0, 1000),
-      })
-
-      return `Rendered SVG to PNG (${image.byteLength} bytes)`
+      return {
+        result: `Rendered SVG to PNG (${image.byteLength} bytes)`,
+        responses: [
+          {
+            type: 'image',
+            buffer: image,
+            caption: getString(args.caption)?.slice(0, 1000),
+          },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error rendering SVG: ${getErrorMessage(error)}`)
     }

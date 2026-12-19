@@ -37,7 +37,7 @@ function renderNewestWithin(
     : result
 }
 
-export const getHistoryTool: AgentTool = {
+export const getHistoryTool: AgentTool<string> = {
   declaration: {
     type: 'function',
     name: 'get_chat_history',
@@ -83,8 +83,8 @@ export const getHistoryTool: AgentTool = {
         : DEFAULT_AGENT_HISTORY_LIMIT
 
       const history = wantsAll
-        ? await getRawHistory(chatId)
-        : await getRecentRawHistory(chatId, normalizedLimit)
+        ? await getRawHistory(chatId, message)
+        : await getRecentRawHistory(chatId, normalizedLimit, message)
       if (wantsRaw) {
         return renderNewestWithin(history, (kept) => JSON.stringify(kept))
       }

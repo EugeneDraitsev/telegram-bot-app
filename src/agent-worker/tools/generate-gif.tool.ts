@@ -7,8 +7,8 @@ import {
   getGifTiming,
   GIF_TOOL_TIMEOUT_MS,
 } from '../services/image-generation'
-import type { AgentTool } from '../types'
-import { addResponse, claimGeneratedMedia, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
+import { claimGeneratedMedia, requireToolContext } from './context'
 import { getMediaIdsParameter, selectMediaForTool } from './media-selection'
 import {
   extractTelegramVideoFrames,
@@ -22,7 +22,7 @@ function needsFrames(media: { mediaType: string; mimeType: string }): boolean {
   return media.mediaType === 'video' || media.mimeType === 'image/gif'
 }
 
-export const generateGifTool: AgentTool = {
+export const generateGifTool: ReplyTool = {
   execution: ['after-data'],
   timeoutMs: GIF_TOOL_TIMEOUT_MS + VIDEO_TRIM_TIMEOUT_MS,
   declaration: {
@@ -105,11 +105,13 @@ export const generateGifTool: AgentTool = {
         images.length ? images : undefined,
       )
 
-      addResponse({ type: 'animation', buffer: gif })
       const fps = Math.round(10_000 / timing.frameDurationMs) / 10
       const action = images.length ? 'edited' : 'generated'
       const source = animations.length ? ' from animation reference frames' : ''
-      return `Successfully ${action} GIF${source} (${timing.frameCount} frames at ${fps} fps) for: "${prompt.slice(0, 50)}..."`
+      return {
+        result: `Successfully ${action} GIF${source} (${timing.frameCount} frames at ${fps} fps) for: "${prompt.slice(0, 50)}..."`,
+        responses: [{ type: 'animation', buffer: gif }],
+      }
     } catch (error) {
       throw new Error(`Error generating GIF: ${getErrorMessage(error)}`)
     }

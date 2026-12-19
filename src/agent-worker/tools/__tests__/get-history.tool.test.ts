@@ -43,7 +43,11 @@ describe('getHistoryTool', () => {
       getHistoryTool.execute({}),
     )
 
-    expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(777, 40)
+    expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(
+      777,
+      40,
+      TEST_MESSAGE,
+    )
     expect(mockedGetRawHistory).not.toHaveBeenCalled()
     expect(result).toContain(
       `Recent ${common.DEFAULT_AGENT_HISTORY_LIMIT} messages:`,
@@ -63,6 +67,7 @@ describe('getHistoryTool', () => {
       getHistoryTool.execute({ all: true }),
     )
 
+    expect(mockedGetRawHistory).toHaveBeenCalledWith(777, TEST_MESSAGE)
     expect(result).toContain('Available history 3 messages:')
     expect(result).toContain('history-1')
     expect(result).toContain('history-3')
@@ -78,7 +83,11 @@ describe('getHistoryTool', () => {
       getHistoryTool.execute({ limit: 55 }),
     )
 
-    expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(777, 55)
+    expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(
+      777,
+      55,
+      TEST_MESSAGE,
+    )
     expect(mockedGetRawHistory).not.toHaveBeenCalled()
     expect(result).toContain('Recent 55 messages:')
     expect(result).toContain('history-60')
@@ -100,6 +109,7 @@ describe('getHistoryTool', () => {
     expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(
       777,
       common.MAX_HISTORY_TOOL_LIMIT,
+      TEST_MESSAGE,
     )
     expect(mockedGetRawHistory).not.toHaveBeenCalled()
     expect(result).toContain(
@@ -140,7 +150,7 @@ describe('getHistoryTool', () => {
       getHistoryTool.execute({ raw: true, limit: 1 }),
     )
 
-    expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(777, 1)
+    expect(mockedGetRecentRawHistory).toHaveBeenCalledWith(777, 1, TEST_MESSAGE)
     expect(result).toContain('"file_id":"sticker-123"')
     expect(result).toContain('"sticker"')
   })

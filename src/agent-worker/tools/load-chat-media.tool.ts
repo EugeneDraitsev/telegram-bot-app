@@ -19,7 +19,7 @@ function getMessageId(value: unknown): number {
   return value
 }
 
-export const loadChatMediaTool: AgentTool = {
+export const loadChatMediaTool: AgentTool<string> = {
   execution: ['serial'],
   declaration: {
     type: 'function',
@@ -52,7 +52,7 @@ export const loadChatMediaTool: AgentTool = {
         (historyMessage) => historyMessage.message_id === messageId,
       )
       if (!sourceMessage) {
-        const history = await getRawHistory(chatId)
+        const history = await getRawHistory(chatId, message)
         sourceMessage = history.find(
           (historyMessage) => historyMessage.message_id === messageId,
         )

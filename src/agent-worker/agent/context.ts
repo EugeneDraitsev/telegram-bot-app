@@ -1,11 +1,85 @@
 import type { Message } from 'grammy/types'
 
-import type { AgentResponse } from '../types'
+import { extractErrorInfo, withTimeout } from './utils'
 import {
-  cleanModelMessage,
+  DEFAULT_AGENT_HISTORY_LIMIT,
+  formatHistoryForDisplay,
+  getChatMemory,
+  getGlobalMemory,
   getMessageContextText,
+  getRecentRawHistory,
+  logger,
   type MediaBuffer,
 } from '@tg-bot/common'
+
+const AGENT_PRELOAD_TIMEOUT_MS = 3_000
+
+export async function preloadWithFallback<T>(params: {
+  chatId: number
+  name: string
+  load: () => Promise<T>
+  fallback: T
+}): Promise<T> {
+  const startedAt = Date.now()
+  try {
+    return await withTimeout(
+      params.load(),
+      AGENT_PRELOAD_TIMEOUT_MS,
+      new Error(
+        `${params.name} preload timed out after ${AGENT_PRELOAD_TIMEOUT_MS}ms`,
+      ),
+    )
+  } catch (error) {
+    logger.warn(
+      {
+        chatId: params.chatId,
+        name: params.name,
+        durationMs: Date.now() - startedAt,
+        error: extractErrorInfo(error),
+      },
+      'loop.preload_failed',
+    )
+    return params.fallback
+  }
+}
+
+export function loadAgentHistory(message: Message) {
+  const chatId = message.chat.id
+  return preloadWithFallback<Message[]>({
+    chatId,
+    name: 'recent_history',
+    load: () =>
+      getRecentRawHistory(chatId, DEFAULT_AGENT_HISTORY_LIMIT, message),
+    fallback: [],
+  })
+}
+
+export function historyPreview(
+  messages: Message[],
+  limit = DEFAULT_AGENT_HISTORY_LIMIT,
+) {
+  return messages.length
+    ? formatHistoryForDisplay(messages, { limit, includeHeader: false })
+    : ''
+}
+
+export async function loadAgentMemory(chatId: number) {
+  const [chatMemory, globalMemory] = await Promise.all([
+    preloadWithFallback({
+      chatId,
+      name: 'chat_memory',
+      load: () => getChatMemory(chatId),
+      fallback: '',
+    }),
+    preloadWithFallback({
+      chatId,
+      name: 'global_memory',
+      load: getGlobalMemory,
+      fallback: '',
+    }),
+  ])
+  return { chatMemory, memoryBlock: buildMemoryBlock(chatMemory, globalMemory) }
+}
 
 interface BuildContextOptions {
   recentHistory?: string
@@ -90,19 +164,4 @@ export function buildMemoryBlock(
   lines.push(`- Global memory:\n${globalMemory || '(empty)'}`)
 
   return lines.join('\n')
-}
-
-export function splitResponses(responses: AgentResponse[]) {
-  const textDrafts: string[] = []
-  const mediaResponses: AgentResponse[] = []
-
-  for (const response of responses) {
-    if (response.type === 'text') {
-      textDrafts.push(cleanModelMessage(response.text))
-      continue
-    }
-    mediaResponses.push(response)
-  }
-
-  return { textDrafts, mediaResponses }
 }

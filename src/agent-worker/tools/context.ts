@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 import type { Message } from 'grammy/types'
 
-import type { AgentResponse } from '../types'
 import {
   type ChatAdminApi,
   getMessageSafetyIdentifier,
@@ -32,7 +31,6 @@ interface ToolContext {
   mediaBuffers?: MediaBuffer[]
   pendingModelInspectionMedia: RegisteredToolMedia[]
   inspectedModelMediaIds: Set<number>
-  responses: AgentResponse[]
 }
 
 const contextStorage = new AsyncLocalStorage<ToolContext>()
@@ -62,14 +60,6 @@ export function requireToolContext(): ToolContext {
     throw new Error('Tool context not set')
   }
   return context
-}
-
-export function addResponse(response: AgentResponse): void {
-  requireToolContext().responses.push(response)
-}
-
-export function getCollectedResponses(): AgentResponse[] {
-  return [...(contextStorage.getStore()?.responses ?? [])]
 }
 
 export function registerToolMediaBuffers(
@@ -118,14 +108,6 @@ export function queueModelInspectionMedia(
 
 export function takePendingModelInspectionMedia(): RegisteredToolMedia[] {
   return requireToolContext().pendingModelInspectionMedia.splice(0)
-}
-
-export function setToolHistoryMessages(messages: Message[]): void {
-  requireToolContext().historyMessages = messages
-}
-
-export function setToolChatMemory(memory: string): void {
-  requireToolContext().chatMemory = memory
 }
 
 export function claimGeneratedMedia(): void {
@@ -191,21 +173,6 @@ export async function trackToolModelCall<T>(
   )
 }
 
-export async function withToolMediaBuffers<T>(
-  mediaBuffers: MediaBuffer[] | undefined,
-  callback: () => Promise<T>,
-): Promise<T> {
-  const context = requireToolContext()
-  const previousMediaBuffers = context.mediaBuffers
-  context.mediaBuffers = mediaBuffers
-
-  try {
-    return await callback()
-  } finally {
-    context.mediaBuffers = previousMediaBuffers
-  }
-}
-
 export async function runWithToolContext<T>(
   message: Message,
   mediaBuffers: MediaBuffer[] | undefined,
@@ -223,7 +190,6 @@ export async function runWithToolContext<T>(
       mediaBuffers,
       pendingModelInspectionMedia: [],
       inspectedModelMediaIds: new Set<number>(),
-      responses: [],
     },
     callback,
   )

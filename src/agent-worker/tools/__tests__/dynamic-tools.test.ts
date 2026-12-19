@@ -2,7 +2,7 @@ import { mock, spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import {
   executeDynamicCommandFromMessage,
   loadDynamicTools,
@@ -37,20 +37,16 @@ describe('executeDynamicCommandFromMessage', () => {
       chat: { id: 777, type: 'group' },
     } as Message
 
-    const result = await runWithToolContext(message, undefined, async () => {
-      const execution = await executeDynamicCommandFromMessage(message)
-      return {
-        execution,
-        responses: getCollectedResponses(),
-      }
-    })
+    const result = await runWithToolContext(message, undefined, () =>
+      executeDynamicCommandFromMessage(message),
+    )
 
-    expect(result.execution).toEqual({
+    expect(result).toMatchObject({
       matched: true,
       name: 'val',
       result: 'Dynamic tool "val" added response',
     })
-    expect(result.responses).toEqual([
+    expect(result.matched && result.responses).toEqual([
       { type: 'text', text: 'ВАЛОРАНТЫ ОБЩИЙ СБОР @drrrrrr' },
       { type: 'sticker', fileId: 'sticker-123' },
     ])
@@ -73,12 +69,11 @@ describe('executeDynamicCommandFromMessage', () => {
       chat: { id: 777, type: 'group' },
     } as Message
 
-    const responses = await runWithToolContext(message, undefined, async () => {
-      await executeDynamicCommandFromMessage(message)
-      return getCollectedResponses()
-    })
+    const result = await runWithToolContext(message, undefined, () =>
+      executeDynamicCommandFromMessage(message),
+    )
 
-    expect(responses).toEqual([
+    expect(result.matched && result.responses).toEqual([
       { type: 'text', text: 'Go @user01' },
       { type: 'animation', url: 'gif-123' },
     ])
@@ -103,19 +98,11 @@ describe('executeDynamicCommandFromMessage', () => {
       chat: { id: 777, type: 'group' },
     } as Message
 
-    const result = await runWithToolContext(message, undefined, async () => {
-      const execution = await executeDynamicCommandFromMessage(
-        message,
-        new Set(),
-        {
-          searchWeb: mockSearchWeb,
-        },
-      )
-      return {
-        execution,
-        responses: getCollectedResponses(),
-      }
-    })
+    const result = await runWithToolContext(message, undefined, () =>
+      executeDynamicCommandFromMessage(message, new Set(), {
+        searchWeb: mockSearchWeb,
+      }),
+    )
 
     expect(mockSearchWeb).toHaveBeenCalledWith(
       'Курс Cardano\nCardano ADA price',
@@ -123,12 +110,12 @@ describe('executeDynamicCommandFromMessage', () => {
       { chatId: 777 },
       { attribution: { source: 'command', command: 'ada' } },
     )
-    expect(result.execution).toEqual({
+    expect(result).toMatchObject({
       matched: true,
       name: 'ada',
       result: 'ADA is $0.44 right now',
     })
-    expect(result.responses).toEqual([])
+    expect(result.matched && result.responses).toEqual([])
   })
 
   test('keeps dynamic web_search commands out of main model tool list', async () => {

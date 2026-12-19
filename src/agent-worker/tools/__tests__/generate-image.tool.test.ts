@@ -3,7 +3,7 @@ import { mock, spyOn } from 'bun:test'
 import type { Message } from 'grammy/types'
 
 import * as imageService from '../../services/image-generation'
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { generateImageTool } from '../generate-image.tool'
 import type { MediaBuffer } from '@tg-bot/common'
 
@@ -85,13 +85,10 @@ describe('generateImageTool', () => {
   test.each([undefined, 'e', 'ee', 'gp', 'de', 'ge'])(
     'passes command %s to the image service and collects its result',
     async (command) => {
-      const responses = await runWithToolContext(
+      const { responses } = await runWithToolContext(
         message,
         undefined,
-        async () => {
-          await generateImageTool.execute({ prompt: 'draw a fox' })
-          return getCollectedResponses()
-        },
+        () => generateImageTool.execute({ prompt: 'draw a fox' }),
         undefined,
         command,
       )

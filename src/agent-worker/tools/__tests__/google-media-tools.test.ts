@@ -3,7 +3,7 @@ import { mock, spyOn } from 'bun:test'
 import type { Message } from 'grammy/types'
 
 import * as googleMedia from '../../services/google-media'
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { generateMusicTool } from '../lyria-music.tool'
 import { generateVideoTool } from '../omni-video.tool'
 import type { MediaBuffer } from '@tg-bot/common'
@@ -75,17 +75,15 @@ describe('Google media agent tools', () => {
   })
 
   test('uses current media but not history media by default', async () => {
-    const responses = await runWithToolContext(
+    const { responses } = await runWithToolContext(
       message,
       [requestImage, historyImage],
-      async () => {
-        await generateVideoTool.execute({
+      () =>
+        generateVideoTool.execute({
           prompt: 'Neon fox',
           caption: 'Неоновая лиса мчится сквозь снежную ночь.',
           durationSeconds: 5,
-        })
-        return getCollectedResponses()
-      },
+        }),
     )
 
     expect(mockGenerateOmniVideo).toHaveBeenCalledWith({
@@ -173,17 +171,15 @@ describe('Google media agent tools', () => {
         fromFrames: true,
         mimeType: 'video/mp4',
       })
-      const responses = await runWithToolContext(
+      const { responses } = await runWithToolContext(
         message,
         [requestVideo],
-        async () => {
-          await generateVideoTool.execute({
+        () =>
+          generateVideoTool.execute({
             prompt: 'Continue the scene',
             caption,
             frameFallbackNote,
-          })
-          return getCollectedResponses()
-        },
+          }),
       )
       expect(responses[0]).toMatchObject({ caption: expected })
     },
@@ -244,19 +240,17 @@ describe('Google media agent tools', () => {
   })
 
   test('delivers /lyriapro as a Lyria 4 song with optional lyrics', async () => {
-    const responses = await runWithToolContext(
+    const { responses } = await runWithToolContext(
       message,
       [requestImage, historyImage],
-      async () => {
-        await generateMusicTool.execute({
+      () =>
+        generateMusicTool.execute({
           prompt: 'A full synth-pop song',
           title: 'Город после полуночи',
           caption: 'Меланхоличный синти-поп о ночном городе.',
           includeLyrics: true,
           mediaIds: [],
-        })
-        return getCollectedResponses()
-      },
+        }),
       undefined,
       'lyriapro',
     )
@@ -280,15 +274,14 @@ describe('Google media agent tools', () => {
   })
 
   test('uses Lyria 4 and voice delivery for chat requests regardless of a mode argument', async () => {
-    const responses = await runWithToolContext(message, [], async () => {
-      await generateMusicTool.execute({
+    const { responses } = await runWithToolContext(message, [], () =>
+      generateMusicTool.execute({
         prompt: 'A full-length multi-section synth-pop song',
         title: 'Neon Night',
         caption: 'A sweeping synth-pop track.',
         mode: 'pro',
-      })
-      return getCollectedResponses()
-    })
+      }),
+    )
 
     expect(mockGenerateLyriaMusic).toHaveBeenCalledWith({
       prompt: 'A full-length multi-section synth-pop song',
@@ -357,14 +350,13 @@ describe('Google media agent tools', () => {
         text: '[Verse]\nhello',
       })
 
-    const responses = await runWithToolContext(message, [], async () => {
-      await generateMusicTool.execute({
+    const { responses } = await runWithToolContext(message, [], () =>
+      generateMusicTool.execute({
         prompt: 'A synth-pop song',
         title: 'Neon Night',
         caption: 'A sweeping synth-pop track.',
-      })
-      return getCollectedResponses()
-    })
+      }),
+    )
 
     expect(mockGenerateLyriaMusic).toHaveBeenCalledTimes(2)
     expect(mockGenerateLyriaMusic.mock.calls[0]?.[0]).toEqual(
@@ -451,17 +443,14 @@ describe('Google media agent tools', () => {
       await expect(refusal).rejects.toThrow(
         'call generate_music_with_lyria again now',
       )
-      expect(getCollectedResponses()).toEqual([])
-
-      await expect(
-        generateMusicTool.execute({
-          prompt: 'Битбокс с хуком «Вадя железный боец»',
-          title: 'Вадя железный боец',
-          caption:
-            'Убойный битбокс. «Терминатора» фильтр не пропустил, сделал «железного бойца».',
-        }),
-      ).resolves.toBe('Generated track: Вадя железный боец')
-      return getCollectedResponses()
+      const { result, responses } = await generateMusicTool.execute({
+        prompt: 'Битбокс с хуком «Вадя железный боец»',
+        title: 'Вадя железный боец',
+        caption:
+          'Убойный битбокс. «Терминатора» фильтр не пропустил, сделал «железного бойца».',
+      })
+      expect(result).toBe('Generated track: Вадя железный боец')
+      return responses
     })
 
     expect(mockGenerateLyriaMusic).toHaveBeenCalledTimes(2)
@@ -510,14 +499,16 @@ describe('Google media agent tools', () => {
   })
 
   test('does not expose technical prompts as missing metadata', async () => {
-    const videoResponses = await runWithToolContext(message, [], async () => {
-      await generateVideoTool.execute({ prompt: 'technical video prompt' })
-      return getCollectedResponses()
-    })
-    const musicResponses = await runWithToolContext(message, [], async () => {
-      await generateMusicTool.execute({ prompt: 'technical music prompt' })
-      return getCollectedResponses()
-    })
+    const { responses: videoResponses } = await runWithToolContext(
+      message,
+      [],
+      () => generateVideoTool.execute({ prompt: 'technical video prompt' }),
+    )
+    const { responses: musicResponses } = await runWithToolContext(
+      message,
+      [],
+      () => generateMusicTool.execute({ prompt: 'technical music prompt' }),
+    )
 
     expect(videoResponses[0]).toEqual(
       expect.objectContaining({ caption: undefined }),
@@ -595,7 +586,7 @@ describe('Google media agent tools', () => {
           caption: 'A soundtrack',
           mediaIds: [],
         }),
-      ).resolves.toBe('Generated track: Afterward')
+      ).resolves.toMatchObject({ result: 'Generated track: Afterward' })
     })
 
     expect(mockGenerateOmniVideo).not.toHaveBeenCalled()

@@ -3,10 +3,7 @@ import { asSchema } from 'ai'
 import type { Message } from 'grammy/types'
 
 import type { AgentTool } from '../../types'
-import {
-  buildInitialInput,
-  getAgentDeliveryReplyMessageId,
-} from '../agentic-loop'
+import { buildInitialInput } from '../media'
 import { buildModelToolRegistry } from '../model-tools'
 import {
   CHAT_ROLE,
@@ -16,8 +13,9 @@ import {
 } from '../models'
 import {
   extractFallbackTextFromToolResults,
-  getExecutableFunctionCalls,
-} from '../tool-loop'
+  getAgentDeliveryReplyMessageId,
+} from '../response'
+import { getExecutableFunctionCalls } from '../tool-loop'
 
 describe('resolveAgentChatRole', () => {
   test('uses GPT-6.3 Astra by default with Claude Fable 5.2 as fallback', () => {

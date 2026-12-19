@@ -33,7 +33,7 @@ function expectToolError(model: ReturnType<typeof mockModel>, value: string) {
 
 function runCommand() {
   return runAgenticLoop(createMessage(), createApi(), undefined, undefined, {
-    bypassReplyGate: true,
+    commandName: 'q',
   })
 }
 
@@ -266,7 +266,7 @@ describe('runAgenticLoop · tool execution and final answers', () => {
       undefined,
       undefined,
       {
-        bypassReplyGate: true,
+        commandName: 'q',
       },
     )
 
@@ -320,7 +320,7 @@ describe('runAgenticLoop · tool execution and final answers', () => {
       createApi(),
       undefined,
       undefined,
-      { bypassReplyGate: true },
+      { commandName: 'q' },
     )
 
     expect(model).toHaveBeenCalledTimes(2)
@@ -348,8 +348,10 @@ describe('runAgenticLoop · tool execution and final answers', () => {
   test('defers content tools until data tools finish and stops after terminal media', async () => {
     const search = mock().mockResolvedValue('fresh data')
     const generateVoice = mock(async () => {
-      agentTools.addResponse({ type: 'voice', buffer: Buffer.from('voice') })
-      return 'Generated voice'
+      return {
+        result: 'Generated voice',
+        responses: [{ type: 'voice' as const, buffer: Buffer.from('voice') }],
+      }
     })
     const tools: AgentTool[] = [
       tool('web_search', search, ['serial']),
@@ -388,22 +390,92 @@ describe('runAgenticLoop · tool execution and final answers', () => {
     )
   })
 
-  test('falls back to successful tool output when later synthesis fails', async () => {
-    const lookupTool = tool(
-      'lookup',
-      mock().mockResolvedValue('verified result: 42'),
-      ['presentable'],
+  test.each(['', 'Searching now'])(
+    'uses search output if synthesis fails after "%s"',
+    async (text) => {
+      const lookupTool = tool(
+        'lookup',
+        mock().mockResolvedValue('verified result: 42'),
+        ['presentable'],
+      )
+      spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
+      mockModel({
+        text,
+        toolCalls: [toolCall('lookup-1', 'lookup')],
+      }).mockRejectedValue(new Error('model unavailable'))
+
+      await runCommand()
+
+      expect(delivery.sendResponses).toHaveBeenCalledWith(
+        expect.objectContaining({
+          responses: [{ type: 'text', text: 'verified result: 42' }],
+        }),
+      )
+    },
+  )
+
+  test('delivers parallel responses in call order without interim text', async () => {
+    const second = Promise.withResolvers<void>()
+    const reply = tool(
+      'reply',
+      async ({ text }) => {
+        if (text === 'first') await second.promise
+        else second.resolve()
+        return {
+          result: 'ok',
+          responses: [{ type: 'text', text: String(text) }],
+        }
+      },
+      ['terminal'],
     )
-    spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
-    mockModel({
-      toolCalls: [toolCall('lookup-1', 'lookup')],
-    }).mockRejectedValue(new Error('model unavailable'))
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([reply])
+    const model = mockModel({
+      text: 'One moment',
+      toolCalls: [
+        toolCall('1', 'reply', { text: 'first' }),
+        toolCall('2', 'reply', { text: 'second' }),
+      ],
+    })
+    await runCommand()
+    expect(model).toHaveBeenCalledTimes(1)
+    expect(delivery.sendResponses).toHaveBeenCalledWith(
+      expect.objectContaining({
+        responses: [{ type: 'text', text: 'first\n\nsecond' }],
+      }),
+    )
+  })
+
+  test('discards a late image even when it finishes during the next model round', async () => {
+    const resume = Promise.withResolvers<void>()
+    const done = Promise.withResolvers<void>()
+    const render = tool(
+      'render',
+      async () => {
+        await resume.promise
+        done.resolve()
+        return {
+          result: 'rendered',
+          responses: [{ type: 'image' as const, buffer: Buffer.from('late') }],
+        }
+      },
+      ['terminal'],
+    )
+    render.timeoutMs = 10
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([render])
+    const model = mockModel({
+      toolCalls: [toolCall('call-1', 'render')],
+    }).mockImplementationOnce(async () => {
+      resume.resolve()
+      await done.promise
+      return createModelResult({ text: 'Render timed out' })
+    })
 
     await runCommand()
 
+    expectToolError(model, 'Tool timed out after 10ms')
     expect(delivery.sendResponses).toHaveBeenCalledWith(
       expect.objectContaining({
-        responses: [{ type: 'text', text: 'verified result: 42' }],
+        responses: [{ type: 'text', text: 'Render timed out' }],
       }),
     )
   })
@@ -422,7 +494,7 @@ describe('runAgenticLoop · tool execution and final answers', () => {
     const invocationDeadline = Date.now() + DELIVERY_RESERVE_MS - 1
 
     await runAgenticLoop(createMessage(), createApi(), undefined, undefined, {
-      bypassReplyGate: true,
+      commandName: 'q',
       invocationDeadline,
     })
 
@@ -475,8 +547,10 @@ describe('runAgenticLoop · tool execution and final answers', () => {
         },
         execution: ['terminal'],
         execute: mock(async () => {
-          agentTools.addResponse({ type: 'voice', buffer: Buffer.from('a') })
-          return 'Voice queued'
+          return {
+            result: 'Voice queued',
+            responses: [{ type: 'voice' as const, buffer: Buffer.from('a') }],
+          }
         }),
       },
       tool('lookup', mock().mockResolvedValue('verified result: 42')),
@@ -510,8 +584,10 @@ describe('runAgenticLoop · tool execution and final answers', () => {
   test('shows a failed terminal call to the model even after an earlier response', async () => {
     const generate = mock()
       .mockImplementationOnce(async () => {
-        agentTools.addResponse({ type: 'voice', buffer: Buffer.from('a') })
-        return 'Voice generated'
+        return {
+          result: 'Voice generated',
+          responses: [{ type: 'voice' as const, buffer: Buffer.from('a') }],
+        }
       })
       .mockRejectedValueOnce(new Error('quota exceeded'))
     const tools: AgentTool[] = [
@@ -550,8 +626,10 @@ describe('runAgenticLoop · tool execution and final answers', () => {
     const renderTool = tool(
       'render_svg_to_png',
       mock(async () => {
-        agentTools.addResponse({ type: 'image', buffer: Buffer.from('png') })
-        return 'Rendered SVG to PNG (3 bytes)'
+        return {
+          result: 'Rendered SVG to PNG (3 bytes)',
+          responses: [{ type: 'image' as const, buffer: Buffer.from('png') }],
+        }
       }),
       ['after-data', 'terminal'],
     )
@@ -569,7 +647,7 @@ describe('runAgenticLoop · tool execution and final answers', () => {
       createApi(),
       undefined,
       undefined,
-      { bypassReplyGate: true, commandName: 'qq' },
+      { commandName: 'qq' },
     )
 
     expect(renderTool.execute).toHaveBeenCalledWith({
@@ -608,7 +686,7 @@ describe('runAgenticLoop · tool execution and final answers', () => {
       createApi(),
       undefined,
       undefined,
-      { bypassReplyGate: true },
+      { commandName: 'q' },
     )
 
     expect(Object.keys(model.mock.calls[0]?.[0].tools ?? {})).toEqual([

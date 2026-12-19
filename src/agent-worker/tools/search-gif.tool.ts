@@ -3,8 +3,7 @@
  * Requires GIPHY_API_KEY environment variable.
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { getErrorMessage, sample } from '@tg-bot/common'
 
 const GIPHY_RESULTS_LIMIT = 20
@@ -66,7 +65,7 @@ export async function searchGiphyGif(query: string): Promise<string | null> {
   return picked ? getMediaUrl(picked) : null
 }
 
-export const searchGifTool: AgentTool = {
+export const searchGifTool: ReplyTool = {
   execution: ['terminal'],
   declaration: {
     type: 'function',
@@ -85,8 +84,6 @@ export const searchGifTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     const query = (args.query as string).trim()
     if (!query) {
       throw new Error('Error searching gif: Query cannot be empty')
@@ -99,11 +96,15 @@ export const searchGifTool: AgentTool = {
         throw new Error('No GIF found for this query')
       }
 
-      addResponse({
-        type: 'animation',
-        url: mediaUrl,
-      })
-      return `Found GIF: ${mediaUrl}`
+      return {
+        result: `Found GIF: ${mediaUrl}`,
+        responses: [
+          {
+            type: 'animation',
+            url: mediaUrl,
+          },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error searching gif: ${getErrorMessage(error)}`)
     }

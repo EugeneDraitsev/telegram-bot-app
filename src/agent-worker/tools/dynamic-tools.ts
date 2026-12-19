@@ -6,8 +6,8 @@ import type {
   SearchWebOptions,
   WebSearchResponseFormat,
 } from '../services/web-search'
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { AgentResponse, AgentTool, ReplyTool, ToolReply } from '../types'
+import { requireToolContext } from './context'
 import {
   searchWebWithFallback,
   type WebSearchTrackingOptions,
@@ -54,11 +54,8 @@ export const dynamicToolDefinitionSchema = z
   })
 
 export type DynamicToolDefinition = z.infer<typeof dynamicToolDefinitionSchema>
-export interface DynamicCommandExecutionResult {
-  matched: boolean
-  name?: string
-  result?: string
-}
+export type DynamicCommandExecutionResult =
+  { matched: false } | ({ matched: true; name: string } & ToolReply)
 
 function normalizeDynamicToolName(value: string): string {
   return value.trim().replace(/^\/+/, '').replace(/@.*/, '').toLowerCase()
@@ -121,7 +118,7 @@ function buildPrompt(
 function createDynamicTool(
   definition: DynamicToolDefinition,
   dependencies: DynamicToolDependencies = defaultDynamicToolDependencies,
-): AgentTool {
+): ReplyTool {
   const {
     name,
     description,
@@ -131,13 +128,12 @@ function createDynamicTool(
     animationFileId,
   } = definition
 
-  function addMediaResponsesIfPresent() {
-    if (stickerFileId) {
-      addResponse({ type: 'sticker', fileId: stickerFileId })
-    }
-    if (animationFileId) {
-      addResponse({ type: 'animation', url: animationFileId })
-    }
+  function reply(result: string, responses: AgentResponse[] = []): ToolReply {
+    if (stickerFileId)
+      responses.push({ type: 'sticker', fileId: stickerFileId })
+    if (animationFileId)
+      responses.push({ type: 'animation', url: animationFileId })
+    return { result, responses }
   }
 
   if (action === 'send_text') {
@@ -158,17 +154,15 @@ function createDynamicTool(
         },
       },
       execute: async (args) => {
-        requireToolContext()
         const text = buildPrompt(template, args.input as string)
         if (!text && !stickerFileId && !animationFileId) {
           throw new Error(`Dynamic tool "${name}" produced empty text`)
         }
 
-        if (text) {
-          addResponse({ type: 'text', text })
-        }
-        addMediaResponsesIfPresent()
-        return `Dynamic tool "${name}" added response`
+        return reply(
+          `Dynamic tool "${name}" added response`,
+          text ? [{ type: 'text', text }] : [],
+        )
       },
     }
   }
@@ -214,8 +208,7 @@ function createDynamicTool(
             attribution: { source: 'command', command: name },
           },
         )
-        addMediaResponsesIfPresent()
-        return text
+        return reply(text)
       },
     }
   }
@@ -238,16 +231,13 @@ function createDynamicTool(
       },
     },
     execute: async (args) => {
-      requireToolContext()
       const preparedLocation = buildPrompt(template, args.location as string)
       if (!preparedLocation) {
         throw new Error(`Dynamic tool "${name}" has empty location`)
       }
 
       const weather = await getWeather(preparedLocation)
-      const text = formatWeatherText(weather)
-      addMediaResponsesIfPresent()
-      return text
+      return reply(formatWeatherText(weather))
     },
   }
 }
@@ -302,16 +292,19 @@ export async function executeDynamicCommandFromMessage(
         ? { query: input, format: definition.searchFormat }
         : { location: input }
 
-  let result: string
   try {
-    result = await tool.execute(args)
+    return {
+      matched: true,
+      name: definition.name,
+      ...(await tool.execute(args)),
+    }
   } catch (error) {
-    result = error instanceof Error ? error.message : String(error)
-  }
-  return {
-    matched: true,
-    name: definition.name,
-    result,
+    return {
+      matched: true,
+      name: definition.name,
+      result: error instanceof Error ? error.message : String(error),
+      responses: [],
+    }
   }
 }
 

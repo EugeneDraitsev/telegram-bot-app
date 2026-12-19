@@ -25,6 +25,7 @@ describe('runAgenticLoop · context and delivery', () => {
       matched: true,
       name: 'hello',
       result: 'world',
+      responses: [],
     })
     const model = mockModel()
 
@@ -45,6 +46,7 @@ describe('runAgenticLoop · context and delivery', () => {
       }),
     )
     expect(common.getChatMemory).not.toHaveBeenCalled()
+    expect(common.getRecentRawHistory).not.toHaveBeenCalled()
     expect(model).not.toHaveBeenCalled()
     expect(loadMedia).not.toHaveBeenCalled()
   })
@@ -75,6 +77,35 @@ describe('runAgenticLoop · context and delivery', () => {
     expect(loadMedia).not.toHaveBeenCalled()
   })
 
+  test('reuses one history read for the gate and the longer answer context', async () => {
+    const message = { ...createMessage(), message_id: 20 }
+    const history = Array.from({ length: 12 }, (_, id) => ({
+      ...createMessage('earlier ' + id),
+      message_id: id + 1,
+    }))
+    const read = spyOn(common, 'getRecentRawHistory').mockResolvedValue(history)
+    spyOn(common, 'getChatMemory').mockResolvedValue('Bot nickname')
+    const gate = spyOn(replyGate, 'shouldEngageWithMessage').mockResolvedValue(
+      true,
+    )
+    const model = mockModel('answer')
+
+    await runAgenticLoop(message, createApi())
+
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledWith(
+      123,
+      common.DEFAULT_AGENT_HISTORY_LIMIT,
+      message,
+    )
+    const input = gate.mock.calls[0][0]
+    expect(input.memoryBlock).toContain('Bot nickname')
+    expect(input.recentHistory).toContain('message_id=12')
+    expect(input.recentHistory).not.toContain('message_id=2]')
+    expect(input.recentHistory?.split('\n')).toHaveLength(10)
+    expect(model.mock.calls[0][0].system).toContain('message_id=2]')
+  })
+
   test('propagates a completely undelivered failure for SQS retry', async () => {
     const error = new Error('delivery unavailable')
     mockModel('answer')
@@ -83,7 +114,7 @@ describe('runAgenticLoop · context and delivery', () => {
     api.sendMessage.mockRejectedValue(new Error('Telegram down'))
     await expect(
       runAgenticLoop(createMessage(), api, undefined, undefined, {
-        bypassReplyGate: true,
+        commandName: 'q',
       }),
     ).rejects.toBe(error)
     expect(stopThinking).toHaveBeenCalledTimes(1)
@@ -103,7 +134,7 @@ describe('runAgenticLoop · context and delivery', () => {
 
     await expect(
       runAgenticLoop(createMessage(), api, undefined, undefined, {
-        bypassReplyGate: true,
+        commandName: 'q',
       }),
     ).resolves.toBeUndefined()
   })
@@ -118,7 +149,7 @@ describe('runAgenticLoop · context and delivery', () => {
     api.sendMessage.mockRejectedValue(new Error('Telegram down'))
     await expect(
       runAgenticLoop(createMessage(), api, undefined, undefined, {
-        bypassReplyGate: true,
+        commandName: 'q',
       }),
     ).resolves.toBeUndefined()
     expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
@@ -130,7 +161,6 @@ describe('runAgenticLoop · context and delivery', () => {
     const api = createApi()
 
     await runAgenticLoop(createMessage(), api, undefined, undefined, {
-      bypassReplyGate: true,
       commandName: 'q',
     })
 
@@ -150,7 +180,7 @@ describe('runAgenticLoop · context and delivery', () => {
     const model = mockModel('', '')
 
     await runAgenticLoop(createMessage(), createApi(), undefined, undefined, {
-      bypassReplyGate: true,
+      commandName: 'q',
     })
 
     expect(model).toHaveBeenCalledTimes(2)
@@ -188,7 +218,7 @@ describe('runAgenticLoop · context and delivery', () => {
       createApi(),
       undefined,
       undefined,
-      { bypassReplyGate: true },
+      { commandName: 'q' },
     )
 
     const modelInput = model.mock.calls[0]?.[0]
@@ -203,7 +233,7 @@ describe('runAgenticLoop · context and delivery', () => {
     const api = createApi()
 
     await runAgenticLoop(createMessage(), api, undefined, undefined, {
-      bypassReplyGate: true,
+      commandName: 'q',
     })
 
     expect(api.sendMessage).toHaveBeenCalledWith(
@@ -228,7 +258,7 @@ describe('runAgenticLoop · context and delivery', () => {
       .mockResolvedValueOnce({ message_id: 11 })
 
     await runAgenticLoop(createMessage(), api, undefined, undefined, {
-      bypassReplyGate: true,
+      commandName: 'q',
     })
 
     expect(sendMessage).toHaveBeenNthCalledWith(

@@ -34,7 +34,6 @@ interface FormatHistoryForDisplayOptions {
   limit?: number
   includeHeader?: boolean
   headerLabel?: string
-  excludeMessageId?: number
 }
 
 function normalizeHistoryLimit(limit?: number): number {
@@ -193,6 +192,7 @@ export const saveMessage = async (message: Message, chatId?: number) => {
 async function readRawHistory(
   chatId: string | number,
   limit?: number,
+  before?: Message,
 ): Promise<Message[]> {
   const redis = getRedisClient()
   try {
@@ -204,19 +204,30 @@ async function readRawHistory(
     const normalizedLimit = normalizeRawHistoryLimit(limit)
     const now = Date.now()
     const since = now - TTL_MS
+    // Activity can run ahead of the agent. Apply the exclusive bound before
+    // LIMIT so later messages cannot displace the conversation being answered.
+    const until = before?.date ? (`(${getHistoryScore(before)}` as const) : now
     const [from, to, options] = normalizedLimit
       ? ([
-          now,
+          until,
           since,
           { byScore: true, rev: true, offset: 0, count: normalizedLimit },
         ] as const)
-      : ([since, now, { byScore: true }] as const)
+      : ([since, until, { byScore: true }] as const)
 
     // The score range enforces the exact visible 24-hour window. Physical
     // retention is maintained periodically on writes.
     const rawMessages = await redis.zrange<Message[]>(key, from, to, options)
+    // The score uses only the low six digits of the id within a second.
+    const visible = before
+      ? rawMessages.filter((m) =>
+          before.date && m.date !== before.date
+            ? m.date < before.date
+            : m.message_id < before.message_id,
+        )
+      : rawMessages
 
-    return normalizedLimit ? rawMessages.reverse() : rawMessages
+    return normalizedLimit ? visible.reverse() : visible
   } catch (error) {
     logger.error({ error }, 'Error getting raw chat history')
     return []
@@ -226,8 +237,10 @@ async function readRawHistory(
 /**
  * Get raw message history from Redis
  */
-export const getRawHistory = async (chatId: string | number) =>
-  readRawHistory(chatId)
+export const getRawHistory = async (
+  chatId: string | number,
+  before?: Message,
+) => readRawHistory(chatId, undefined, before)
 
 /**
  * Get recent raw message history from Redis
@@ -235,7 +248,8 @@ export const getRawHistory = async (chatId: string | number) =>
 export const getRecentRawHistory = async (
   chatId: string | number,
   limit = DEFAULT_AGENT_HISTORY_LIMIT,
-) => readRawHistory(chatId, limit)
+  before?: Message,
+) => readRawHistory(chatId, limit, before)
 
 /**
  * Format history for display (human-readable)
@@ -250,14 +264,7 @@ export function formatHistoryForDisplay(
       ? { limit: limitOrOptions }
       : limitOrOptions
   const limit = normalizeHistoryLimit(options.limit)
-  const filtered =
-    typeof options.excludeMessageId === 'number'
-      ? messages.filter(
-          (message) => message.message_id !== options.excludeMessageId,
-        )
-      : messages
-
-  const visibleMessages = filtered.slice(-limit)
+  const visibleMessages = messages.slice(-limit)
 
   if (visibleMessages.length === 0) {
     return 'No message history available'

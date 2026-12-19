@@ -1,6 +1,6 @@
 import type { Message } from 'grammy/types'
 
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { getBaseAgentTools, isToolAvailableInChat } from '../index'
 import { sendWidgetTool } from '../send-widget.tool'
 import { fitsWidgetLimits } from '@tg-bot/common'
@@ -15,10 +15,7 @@ const groupMessage = {
 } as Message
 
 const executeTool = (args: Record<string, unknown>, message = privateMessage) =>
-  runWithToolContext(message, undefined, async () => {
-    const result = await sendWidgetTool.execute(args)
-    return { result, responses: getCollectedResponses() }
-  })
+  runWithToolContext(message, undefined, () => sendWidgetTool.execute(args))
 
 describe('sendWidgetTool', () => {
   test('wraps the model parts in the shared theme and queues a widget', async () => {

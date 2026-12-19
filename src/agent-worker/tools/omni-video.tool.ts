@@ -8,9 +8,8 @@ import {
   prepareOmniMedia,
   shortenOmniVideos,
 } from '../services/google-media'
-import type { AgentTool } from '../types'
+import type { ReplyTool } from '../types'
 import {
-  addResponse,
   claimGeneratedMedia,
   requireToolContext,
   trackToolModelCall,
@@ -53,7 +52,7 @@ function getAspectRatio(value: unknown, media: MediaBuffer[]): OmniAspectRatio {
   return getReferenceAspectRatio(media) ?? DEFAULT_ASPECT_RATIO
 }
 
-export const generateVideoTool: AgentTool = {
+export const generateVideoTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   timeoutMs: OMNI_VIDEO_TOOL_TIMEOUT_MS,
   declaration: {
@@ -139,21 +138,25 @@ export const generateVideoTool: AgentTool = {
         : undefined
       const finalCaption = [caption, note].filter(Boolean).join('\n\n')
 
-      addResponse({
-        type: 'video',
-        buffer: result.buffer,
-        mimeType: result.mimeType,
-        fileName: 'omni-video.mp4',
-        caption: finalCaption || undefined,
-      })
-      return [
-        result.fromFrames
-          ? 'Generated video from the first and last frame of the selected video, because editing the video itself was refused'
-          : 'Generated video',
-        finalCaption,
-      ]
-        .filter(Boolean)
-        .join(': ')
+      return {
+        result: [
+          result.fromFrames
+            ? 'Generated video from the first and last frame of the selected video, because editing the video itself was refused'
+            : 'Generated video',
+          finalCaption,
+        ]
+          .filter(Boolean)
+          .join(': '),
+        responses: [
+          {
+            type: 'video',
+            buffer: result.buffer,
+            mimeType: result.mimeType,
+            fileName: 'omni-video.mp4',
+            caption: finalCaption || undefined,
+          },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error generating video: ${getErrorMessage(error)}`)
     }

@@ -2,8 +2,8 @@
  * Tool for sending a model-authored HTML widget (Bot API 10.4).
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
+import { requireToolContext } from './context'
 import {
   buildWidgetHtml,
   fitsWidgetLimits,
@@ -18,7 +18,7 @@ function getString(value: unknown): string {
   return typeof value === 'string' ? value.replaceAll('\0', '').trim() : ''
 }
 
-export const sendWidgetTool: AgentTool = {
+export const sendWidgetTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   privateChatOnly: true,
   declaration: {
@@ -86,14 +86,17 @@ export const sendWidgetTool: AgentTool = {
       )
     }
 
-    addResponse({
-      type: 'widget',
-      html,
-      caption:
-        getString(args.caption).slice(0, MAX_CAPTION_LENGTH) || undefined,
-      fallbackText,
-    })
-
-    return `Widget queued (${size} of ${WIDGET_MAX_COMPRESSED_BYTES} compressed bytes)`
+    return {
+      result: `Widget queued (${size} of ${WIDGET_MAX_COMPRESSED_BYTES} compressed bytes)`,
+      responses: [
+        {
+          type: 'widget',
+          html,
+          caption:
+            getString(args.caption).slice(0, MAX_CAPTION_LENGTH) || undefined,
+          fallbackText,
+        },
+      ],
+    }
   },
 }

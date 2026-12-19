@@ -2,11 +2,10 @@
  * Magic 8 Ball tool - random prediction with sticker
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { getMagic8BallStickerId } from '@tg-bot/common'
 
-export const magic8BallTool: AgentTool = {
+export const magic8BallTool: ReplyTool = {
   execution: ['terminal'],
   declaration: {
     type: 'function',
@@ -24,15 +23,16 @@ export const magic8BallTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
-    addResponse({
-      type: 'sticker',
-      fileId: getMagic8BallStickerId(),
-    })
-
     const question = args.question as string | undefined
     const questionText = question ? ` to "${question}"` : ''
-    return `Magic 8 Ball has spoken${questionText}! Sent prediction sticker.`
+    return {
+      result: `Magic 8 Ball has spoken${questionText}! Sent prediction sticker.`,
+      responses: [
+        {
+          type: 'sticker',
+          fileId: getMagic8BallStickerId(),
+        },
+      ],
+    }
   },
 }

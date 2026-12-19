@@ -2,11 +2,10 @@
  * Tool for searching images on the web
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { getErrorMessage, searchImage } from '@tg-bot/common'
 
-export const searchImageTool: AgentTool = {
+export const searchImageTool: ReplyTool = {
   declaration: {
     type: 'function',
     name: 'search_image',
@@ -29,8 +28,6 @@ export const searchImageTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     try {
       const query = (args.query as string).trim()
       if (!query) {
@@ -39,13 +36,16 @@ export const searchImageTool: AgentTool = {
 
       const result = await searchImage(query)
 
-      addResponse({
-        type: 'image',
-        url: result.url,
-        caption: (args.caption as string)?.trim() || undefined,
-      })
-
-      return `Found image for: "${query}"`
+      return {
+        result: `Found image for: "${query}"`,
+        responses: [
+          {
+            type: 'image',
+            url: result.url,
+            caption: (args.caption as string)?.trim() || undefined,
+          },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error searching image: ${getErrorMessage(error)}`)
     }

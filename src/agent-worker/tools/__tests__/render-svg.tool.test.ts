@@ -3,7 +3,7 @@ import { mock, spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { renderSvgTool } from '../render-svg.tool'
 
 type LambdaSend = LambdaClient['send']
@@ -21,10 +21,7 @@ const mockLambdaSend = (
   )
 
 const executeTool = (args: Record<string, unknown>) =>
-  runWithToolContext(TEST_MESSAGE, undefined, async () => {
-    const result = await renderSvgTool.execute(args)
-    return { result, responses: getCollectedResponses() }
-  })
+  runWithToolContext(TEST_MESSAGE, undefined, () => renderSvgTool.execute(args))
 
 describe('renderSvgTool', () => {
   beforeEach(() => {

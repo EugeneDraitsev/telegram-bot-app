@@ -8,6 +8,7 @@ import {
   clearChatHistoryMaintenanceCache,
   DEFAULT_AGENT_HISTORY_LIMIT,
   formatHistoryForDisplay,
+  getRawHistory,
   getRecentRawHistory,
   saveMessage,
 } from '../chat-history'
@@ -200,22 +201,58 @@ describe('formatHistoryForDisplay', () => {
     expect(history).toContain('message-003')
   })
 
-  test('can omit the current message from auto-injected history', () => {
-    const history = formatHistoryForDisplay(
-      [createMessage(1), createMessage(2), createMessage(3)],
-      {
-        excludeMessageId: 3,
-        includeHeader: false,
-      },
-    )
-
+  test('can omit the header in the agent context', () => {
+    const history = formatHistoryForDisplay([createMessage(1)], {
+      includeHeader: false,
+    })
     expect(history).toContain('message-001')
-    expect(history).toContain('message-002')
-    expect(history).not.toContain('message-003')
+    expect(history).not.toContain('Recent')
   })
 })
 
 describe('getRecentRawHistory', () => {
+  test('uses the message id for undated deliveries and drops the current and later messages', async () => {
+    const request = createMessage(2, { date: 0 })
+    mockZrange.mockResolvedValue([createMessage(3), request, createMessage(1)])
+    expect(await getRecentRawHistory(777, 40, request)).toEqual([
+      createMessage(1),
+    ])
+  })
+
+  test('excludes later messages when the same-second score wraps', async () => {
+    const request = createMessage(999_999, {
+      date: Math.floor(Date.now() / 1000) - 30,
+    })
+    const earlier = createMessage(999_998, { date: request.date })
+    const later = createMessage(1_000_000, { date: request.date })
+    mockZrange.mockResolvedValue([earlier, later])
+    expect(await getRecentRawHistory(777, 40, request)).toEqual([earlier])
+  })
+
+  test('bounds recent and full history before the request even in the same second', async () => {
+    const current = createMessage(10, {
+      date: Math.floor(Date.now() / 1000) - 30,
+    })
+    const previous = createMessage(9, { date: current.date })
+    const until = '(' + (current.date * 1000 + 10 / 1000)
+    mockZrange.mockResolvedValue([previous])
+
+    expect(await getRecentRawHistory(777, 1, current)).toEqual([previous])
+    expect(await getRawHistory(777, current)).toEqual([previous])
+    expect(mockZrange.mock.calls[0]).toEqual([
+      'chat-history:777',
+      until,
+      expect.any(Number),
+      { byScore: true, rev: true, offset: 0, count: 1 },
+    ])
+    expect(mockZrange.mock.calls[1]).toEqual([
+      'chat-history:777',
+      expect.any(Number),
+      until,
+      { byScore: true },
+    ])
+  })
+
   test('limits the visible window without write-amplifying reads', async () => {
     mockZrange.mockResolvedValue([createMessage(3), createMessage(2)])
 
