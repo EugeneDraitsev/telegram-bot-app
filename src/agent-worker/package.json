@@ -5,7 +5,6 @@
   "sideEffects": false,
   "dependencies": {
     "@tg-bot/common": "workspace:*",
-    "@upstash/redis": "^1.41.1",
     "ai": "^7.0.181",
     "grammy": "^1.48.0",
     "zod": "^4.6.7"

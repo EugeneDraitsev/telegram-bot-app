@@ -27,6 +27,8 @@ describe('getDailyUsersBarsSvg', () => {
     expect(svg).toContain('<svg')
     expect(svg).toContain('All messages: 16')
     expect(svg).toContain('octocat')
+    expect(svg).toContain('fill="rgb(74,144,226)"')
+    expect(svg).toContain('fill="rgb(143,186,237)"')
 
     const image = await sharp(Buffer.from(svg)).png().toBuffer()
 

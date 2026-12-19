@@ -1,4 +1,3 @@
-import { tint } from 'polished'
 import ReactDOMServer from 'react-dom/server'
 
 import type { User } from 'grammy/types'
@@ -30,8 +29,12 @@ const getChartLayout = (length: number) => {
   }
 }
 
-const getBarColor = (i: number, length: number) =>
-  tint(i / (length * 1.3), '#4A90E2')
+// Fade the chart blue (#4A90E2) toward white as the rank increases.
+function getBarColor(i: number, length: number) {
+  const white = i / (length * 1.3)
+  const channel = (base: number) => Math.floor(base * (1 - white) + 255 * white)
+  return `rgb(${channel(74)},${channel(144)},${channel(226)})`
+}
 
 interface DailyUsersBarsProps {
   data: Array<User & { messages: number }>
