@@ -35,7 +35,15 @@ function mockSources() {
     }
     if (hostname === 'www.okx.com') {
       return respond({
-        data: [{ instId: 'BTC-USDT', last: '73000', open24h: '72000' }],
+        code: '0',
+        data: [
+          {
+            instId: 'BTC-USDT',
+            last: '73000',
+            open24h: '72000',
+            ts: String(Date.now()),
+          },
+        ],
       })
     }
     if (hostname === 'quote.cnbc.com') {

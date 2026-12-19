@@ -88,7 +88,7 @@ const GROUPS: Row[][] = [
     single(fiat('EUR', 'RUB')),
     single(price('BRENT', 2, 'Brent'), '<i>🛢️</i>'),
   ],
-  [single(price('BTC', 0)), single(price('ETH', 0)), single(price('ADA', 3))],
+  [single(price('BTC', 0)), single(price('ETH', 0)), single(price('ADA', 4))],
 ]
 
 const isNumber = (value: unknown): value is number =>

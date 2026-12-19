@@ -23,6 +23,8 @@ import { getHistoryTool } from './get-history.tool'
 import { loadChatMediaTool } from './load-chat-media.tool'
 import { generateMusicTool } from './lyria-music.tool'
 import { magic8BallTool } from './magic8ball.tool'
+import { marketHistoryTool, renderMarketChartTool } from './market-history.tool'
+import { marketQuoteTool } from './market-quote.tool'
 import { getMemoryTool, updateMemoryTool } from './memory.tool'
 import { generateVideoTool } from './omni-video.tool'
 import { randomChoiceTool, randomNumberTool } from './random.tool'
@@ -52,6 +54,9 @@ export { executeDynamicCommandFromMessage }
 
 const baseAgentTools: AgentTool[] = [
   webSearchTool,
+  marketQuoteTool,
+  marketHistoryTool,
+  renderMarketChartTool,
   dateTimeTool,
   codeExecutionTool,
   randomNumberTool,

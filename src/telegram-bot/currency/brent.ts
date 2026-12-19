@@ -1,3 +1,4 @@
+import { getYahooQuote } from './yahoo'
 import { logger } from '@tg-bot/common'
 
 const timeout = 10_000
@@ -5,23 +6,6 @@ const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
-
-const fetchYahoo = async () => {
-  const res = await fetch(
-    'https://query1.finance.yahoo.com/v8/finance/chart/BZ=F',
-    {
-      headers,
-      signal: globalThis.AbortSignal.timeout(timeout),
-    },
-  )
-
-  if (!res.ok) throw new Error(`Yahoo HTTP Error: ${res.status}`)
-
-  const data = await res.json()
-  const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice
-  logger.info(`[Source: Yahoo] Price: ${price}`)
-  return price
-}
 
 const fetchCnbc = async () => {
   const res = await fetch(
@@ -84,8 +68,7 @@ export const fetchBrentPrice = async () => {
   }
 
   try {
-    const priceYahoo = await fetchYahoo()
-    if (priceYahoo !== undefined) return priceYahoo
+    return (await getYahooQuote('BZ=F')).price
   } catch (e) {
     logger.error({ error: getErrorMessage(e) }, 'Yahoo also failed...')
   }

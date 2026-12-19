@@ -21,7 +21,7 @@ const baseSystemInstructions = `Instructions:
 `
 
 export const systemInstructions = `${baseSystemInstructions}
-  - IMPORTANT: If there is any chance the answer depends on fresh, uncertain, ambiguous, newly released, or possibly misspelled real-world information, use search first. When in doubt, search.
+  - IMPORTANT: Look up market quotes and exchange rates with the market data tool first. For other fresh, uncertain, ambiguous, newly released, or possibly misspelled real-world information, use search first. When in doubt, search.
   - IMPORTANT: For named products, models, companies, or people, search the exact user wording first. Do not silently replace it with a more familiar guess before searching.
   - IMPORTANT: After search, prefer search evidence over memory. If an official source confirms the exact entity, treat it as confirmed. If evidence is weak or conflicting, say so.
 `
