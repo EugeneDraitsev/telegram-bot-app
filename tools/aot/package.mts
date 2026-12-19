@@ -1,6 +1,10 @@
 import { $ } from 'bun'
-import { mkdir, readdir } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+
+import { invoke } from './offline.js'
 
 const native = process.platform === 'linux' && process.arch === 'arm64'
 const directory = resolve('.layers/aot', native ? 'standalone' : 'linux-arm64')
@@ -42,4 +46,38 @@ const archive = new Bun.Archive(
   },
   { format: 'zip' },
 )
-await Bun.write('.layers/aot/lambdas.zip', archive)
+const zip = '.layers/aot/lambdas.zip'
+await Bun.write(zip, archive)
+
+// No workspace node_modules in the task directory. Only the staged layer can
+// satisfy the external Sharp import, just as on Lambda.
+if (native) {
+  const task = await mkdtemp(resolve(tmpdir(), 'telegram-aot-'))
+  try {
+    await $`unzip -q ${zip} -d ${task}`
+    await $`cmp ${resolve(directory, 'bootstrap')} ${task}/bootstrap`
+    const renderer = (await invoke(
+      'sharp-renderer',
+      {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><text x="1" y="20">Я</text></svg>',
+      },
+      {
+        awsRequestId: crypto.randomUUID(),
+        getRemainingTimeInMillis: () => 15000,
+      },
+      {
+        NODE_PATH: resolve('.layers/sharp/nodejs/node_modules'),
+        FONTCONFIG_PATH: resolve(task, 'fonts'),
+      },
+      task,
+    )) as { statusCode: number; body: string }
+    assert.equal(renderer.statusCode, 200)
+    assert.equal(
+      Buffer.from(renderer.body, 'base64').subarray(0, 8).toString('hex'),
+      '89504e470d0a1a0a',
+    )
+    console.log('Verified packaged Sharp PNG with the isolated layer')
+  } finally {
+    await rm(task, { recursive: true, force: true })
+  }
+}

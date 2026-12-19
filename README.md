@@ -367,7 +367,8 @@ its own IAM role, environment and limits. Only the renderer mounts Sharp.
 The agent and video trimmer mount FFmpeg.
 
 GitHub Actions builds on Linux ARM64 and runs the AOT smoke test as part of
-packaging. On other platforms, `bun run build` uses Docker with Linux ARM64
+packaging. It also starts the unpacked executable outside the repository and
+checks that the pinned Sharp layer renders a PNG. On other platforms, `bun run build` uses Docker with Linux ARM64
 support for compilation. Emulation can take several minutes. Local development
 with `bun run start` compiles directly for the host.
 

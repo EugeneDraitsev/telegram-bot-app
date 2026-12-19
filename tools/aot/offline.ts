@@ -22,6 +22,7 @@ export async function invoke(
   event: unknown,
   context: Pick<Context, 'awsRequestId' | 'getRemainingTimeInMillis'>,
   env: NodeJS.ProcessEnv,
+  directory?: string,
 ) {
   const requestId = context.awsRequestId
   const remaining = context.getRemainingTimeInMillis()
@@ -78,16 +79,21 @@ export async function invoke(
   if (!address || typeof address === 'string')
     throw new Error('Missing local runtime address')
   const binary = process.platform === 'win32' ? 'bootstrap.exe' : 'bootstrap'
-  const child = spawn(resolve('.layers/aot/standalone', binary), [], {
-    windowsHide: true,
-    timeout: Math.max(1, remaining),
-    stdio: 'inherit',
-    env: {
-      ...env,
-      _HANDLER: name,
-      AWS_LAMBDA_RUNTIME_API: `127.0.0.1:${address.port}/${nonce}`,
+  const child = spawn(
+    resolve(directory ?? '.layers/aot/standalone', binary),
+    [],
+    {
+      cwd: directory,
+      windowsHide: true,
+      timeout: Math.max(1, remaining),
+      stdio: 'inherit',
+      env: {
+        ...env,
+        _HANDLER: name,
+        AWS_LAMBDA_RUNTIME_API: `127.0.0.1:${address.port}/${nonce}`,
+      },
     },
-  })
+  )
   child.once('error', result.reject)
   child.once('exit', (code, signal) =>
     result.reject(new Error('Bun AOT process exited: ' + (signal ?? code))),

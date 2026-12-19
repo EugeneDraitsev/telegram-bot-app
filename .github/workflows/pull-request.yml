@@ -56,9 +56,8 @@ jobs:
           GIPHY_API_KEY: ci-placeholder
       - name: Verify the packaged Lambda runtime and executable
         run: |
-          unzip -q .layers/aot/lambdas.zip -d "$RUNNER_TEMP/lambdas"
-          test -x "$RUNNER_TEMP/lambdas/bootstrap"
-          cmp .layers/aot/standalone/bootstrap "$RUNNER_TEMP/lambdas/bootstrap"
+          unzip -q .serverless/sharpRenderer.zip -d "$RUNNER_TEMP/sharp"
+          diff -qr -x .bin -x .package-lock.json .layers/sharp/nodejs/node_modules "$RUNNER_TEMP/sharp/nodejs/node_modules"
           jq -e '
             [.Resources[] | select(.Type == "AWS::Lambda::Function") | .Properties]
             | length == 12 and all(
