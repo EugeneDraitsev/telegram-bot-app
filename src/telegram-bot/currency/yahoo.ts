@@ -43,6 +43,7 @@ interface MarketData {
   shortName?: string
   longName?: string
   fullExchangeName?: string
+  exchangeTimezoneName: string
   instrumentType: string
   currency: string
   regularMarketPrice: number
@@ -50,14 +51,36 @@ interface MarketData {
   chartPreviousClose?: number
 }
 
-export async function getYahooQuote(symbol: string) {
+interface YahooChart {
+  meta: MarketData
+  timestamp?: number[]
+  indicators?: {
+    quote?: Array<
+      Record<'open' | 'high' | 'low' | 'close' | 'volume', (number | null)[]>
+    >
+  }
+}
+
+export async function fetchYahooChart(
+  symbol: string,
+  params: Record<string, string>,
+) {
   const data = await fetchYahoo(
-    `/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
+    `/v8/finance/chart/${encodeURIComponent(symbol)}?${new URLSearchParams(params)}`,
   )
-  const meta: MarketData | undefined = data?.chart?.result?.[0]?.meta
+  const chart: YahooChart | undefined = data?.chart?.result?.[0]
+  if (!chart || chart.meta?.symbol?.toUpperCase() !== symbol.toUpperCase()) {
+    throw new Error(`Missing Yahoo Finance quote for ${symbol}`)
+  }
+  return chart
+}
+
+export async function getYahooQuote(symbol: string) {
+  const { meta } = await fetchYahooChart(symbol, {
+    range: '1d',
+    interval: '1d',
+  })
   if (
-    !meta ||
-    meta.symbol?.toUpperCase() !== symbol.toUpperCase() ||
     !meta.currency ||
     !Number.isFinite(meta.regularMarketPrice) ||
     !Number.isFinite(meta.regularMarketTime)

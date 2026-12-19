@@ -22,6 +22,7 @@ question to identify it explicitly. New questions get separate replies.
 | --- | --- |
 | Ask a question | `/q Why is the sky blue?` |
 | Check rates and market quotes | `/q How much is 100 ADA in PLN?` or `/q Compare NVDA and SPY` |
+| Plot historical prices | `/q Chart Tesla over the last 10 days` or `/q Compare TSLA and SPY over 30 trading sessions` |
 | Ask about a message, photo or recording | Reply to it with `/q` or `/q What happens here?` |
 | Ask for a more detailed analysis | `/o Compare these two approaches` |
 | Create or edit media | `/e` for images, `/gif` for animation, `/omni` for video |
