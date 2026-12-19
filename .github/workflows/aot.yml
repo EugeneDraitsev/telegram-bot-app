@@ -2,7 +2,9 @@ name: Bun AOT webhook experiment
 
 on:
   workflow_dispatch:
-  pull_request:
+  push:
+    branches-ignore:
+      - main
     paths:
       - '.github/workflows/aot.yml'
       - '.bun-version'
@@ -27,7 +29,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: bun-lambda-arm64
-          path: .layers/aot/*.zip
+          path: |
+            .layers/aot/layer.zip
+            .layers/aot/webhook.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
