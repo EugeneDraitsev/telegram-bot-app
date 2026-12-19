@@ -14,11 +14,11 @@ spyOn(common, 'getAiSdkLanguageModel').mockImplementation(
     >,
 )
 
-mock.module('ai', () => ({
+void mock.module('ai', () => ({
   generateText: (...args: unknown[]) => mockGenerateText(...args),
 }))
 
-mock.module('../config', () => ({
+void mock.module('../config', () => ({
   MAX_RETRIES: 1,
   RETRY_BASE_DELAY_MS: 0,
 }))

@@ -1,7 +1,7 @@
 import { mock } from 'bun:test'
 const mockFetchBrentPrice = mock()
 
-mock.module('../brent', () => ({
+void mock.module('../brent', () => ({
   fetchBrentPrice: mockFetchBrentPrice,
 }))
 

@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises'
 
 const mockSpawn = mock()
 
-mock.module('node:child_process', () => ({
+void mock.module('node:child_process', () => ({
   spawn: (...args: unknown[]) => mockSpawn(...args),
 }))
 
@@ -26,10 +26,13 @@ function fakeFfmpeg(run: (args: string[]) => Promise<number>): void {
     const child = new EventEmitter() as FakeChild
     child.stderr = new EventEmitter()
 
-    run(args).then((code) => {
-      if (code !== 0) child.stderr.emit('data', 'Invalid data found')
-      child.emit('close', code)
-    })
+    run(args).then(
+      (code) => {
+        if (code !== 0) child.stderr.emit('data', 'Invalid data found')
+        child.emit('close', code)
+      },
+      (error) => child.emit('error', error),
+    )
 
     return child
   })

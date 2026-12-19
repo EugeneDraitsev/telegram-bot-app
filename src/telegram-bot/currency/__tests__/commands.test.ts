@@ -4,7 +4,7 @@ import type { Context } from 'grammy/web'
 
 const mockGetCurrencyImage = mock()
 
-mock.module('../image', () => ({
+void mock.module('../image', () => ({
   getCurrencyImage: mockGetCurrencyImage,
 }))
 

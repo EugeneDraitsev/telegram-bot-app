@@ -42,7 +42,12 @@ const server = Bun.serve({
   },
 })
 const worker = Bun.spawn(
-  [process.execPath, '--aot-program-file', '.layers/aot/handler.aot'],
+  process.argv.includes('--standalone')
+    ? [
+        './.layers/aot/standalone/bootstrap' +
+          (process.platform === 'win32' ? '.exe' : ''),
+      ]
+    : [process.execPath, '--aot-program-file', '.layers/aot/handler.aot'],
   {
     env: {
       AWS_LAMBDA_RUNTIME_API: '127.0.0.1:' + server.port,
@@ -73,6 +78,6 @@ try {
 } finally {
   clearTimeout(timer)
   worker.kill()
-  server.stop(true)
+  await server.stop(true)
   await worker.exited
 }

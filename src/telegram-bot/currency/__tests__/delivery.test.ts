@@ -1,7 +1,7 @@
 import { mock } from 'bun:test'
 const mockGetCurrencyImage = mock()
 
-mock.module('../image', () => ({
+void mock.module('../image', () => ({
   getCurrencyImage: mockGetCurrencyImage,
 }))
 

@@ -4,7 +4,7 @@ import type { Message } from 'grammy/types'
 
 const mockGenerateText = mock()
 
-mock.module('ai', () => ({
+void mock.module('ai', () => ({
   generateText: (...args: unknown[]) => mockGenerateText(...args),
   Output: {
     object: (config: unknown) => config,

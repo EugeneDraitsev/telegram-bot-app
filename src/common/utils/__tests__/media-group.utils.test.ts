@@ -6,7 +6,7 @@ import type { Context } from 'grammy/web'
 import { getRawHistory } from '../../upstash'
 import { getMediaGroupMessages } from '../media-group.utils'
 
-mock.module('../../upstash', () => ({
+void mock.module('../../upstash', () => ({
   getRawHistory: mock(),
 }))
 
