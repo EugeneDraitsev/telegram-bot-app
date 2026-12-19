@@ -2,9 +2,9 @@
  * Tools for random numbers and choices
  */
 
-import { random, sample } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { requireToolContext } from './context'
+import { random, sample } from '@tg-bot/common'
 
 export const randomNumberTool: AgentTool = {
   declaration: {

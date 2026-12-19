@@ -1,11 +1,11 @@
-import { getErrorMessage, logger, type MetricSource } from '@tg-bot/common'
 import { WEB_SEARCH_ROLE } from '../agent/models'
 import {
-  type SearchWebOptions,
   searchWeb,
+  type SearchWebOptions,
   type WebSearchResponseFormat,
 } from '../services/web-search'
 import { trackToolModelCall } from './context'
+import { getErrorMessage, logger, type MetricSource } from '@tg-bot/common'
 
 export interface WebSearchTrackingOptions {
   name?: string

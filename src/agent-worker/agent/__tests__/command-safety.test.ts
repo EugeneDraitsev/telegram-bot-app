@@ -1,11 +1,12 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { runWithToolContext } from '../../tools/context'
 import {
   buildCommandSafetyInput,
-  COMMAND_CYBER_RISK_THRESHOLD,
   checkCommandSafety,
+  COMMAND_CYBER_RISK_THRESHOLD,
   createCommandSafetyReply,
 } from '../command-safety'
 import * as modelCall from '../model-call'
@@ -18,6 +19,7 @@ import {
   REPLY_GATE_ROLE,
   WEB_SEARCH_ROLE,
 } from '../models'
+import * as common from '@tg-bot/common'
 
 const originalApiKey = process.env.OPENAI_API_KEY
 const message = {
@@ -35,12 +37,12 @@ const answerResponse = (probability: number) =>
 describe('command cyber safety', () => {
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'test-key'
-    jest.spyOn(common, 'recordMetric').mockResolvedValue(undefined)
-    jest.spyOn(common.logger, 'info').mockImplementation(() => {})
-    jest.spyOn(common.logger, 'warn').mockImplementation(() => {})
+    spyOn(common, 'recordMetric').mockResolvedValue(undefined)
+    spyOn(common.logger, 'info').mockImplementation(() => {})
+    spyOn(common.logger, 'warn').mockImplementation(() => {})
   })
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
     process.env.OPENAI_API_KEY = originalApiKey
   })
 
@@ -52,9 +54,9 @@ describe('command cyber safety', () => {
   ])(
     'routes a valid cyber risk score %s (allowed=%s)',
     async (score, allowed) => {
-      const fetchSpy = jest
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(answerResponse(score))
+      const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+        answerResponse(score),
+      )
       const result = await checkCommandSafety(message, 'o')
       expect(result).toEqual({
         allowed,
@@ -84,8 +86,7 @@ describe('command cyber safety', () => {
   )
 
   test('retries one transient Decisions error within the same timeout', async () => {
-    const fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
+    const fetchSpy = spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response('busy', { status: 503 }))
       .mockResolvedValueOnce(answerResponse(0))
 
@@ -101,9 +102,9 @@ describe('command cyber safety', () => {
   })
 
   test('does not retry a rejected request', async () => {
-    const fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('bad', { status: 400 }))
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('bad', { status: 400 }),
+    )
 
     await expect(checkCommandSafety(message, 'o')).resolves.toMatchObject({
       allowed: false,
@@ -113,11 +114,9 @@ describe('command cyber safety', () => {
   })
 
   test('treats a classifier refusal as blocked without inventing a risk score', async () => {
-    jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(
-        Response.json({ answers: [{ type: 'refusal', name: 'cyber_abuse' }] }),
-      )
+    spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ answers: [{ type: 'refusal', name: 'cyber_abuse' }] }),
+    )
     await expect(checkCommandSafety(message, 'q')).resolves.toEqual({
       allowed: false,
       cyberRisk: null,
@@ -132,7 +131,7 @@ describe('command cyber safety', () => {
     { answers: [{ type: 'predicate', name: 'cyber_abuse', probability: 2 }] },
     { answers: [{ type: 'predicate', name: 'cyber_abuse', probability: '0' }] },
   ])('fails closed for an invalid decision response: %j', async (response) => {
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(response))
+    spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(response))
     await expect(checkCommandSafety(message, 'q')).resolves.toEqual({
       allowed: false,
       cyberRisk: null,
@@ -141,12 +140,11 @@ describe('command cyber safety', () => {
   })
 
   test('fails closed for API errors and timeouts without falling back to the chat model', async () => {
-    const fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
+    const fetchSpy = spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(null, { status: 429 }))
       .mockResolvedValueOnce(new Response(null, { status: 429 }))
       .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
-    const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await checkCommandSafety(message, 'q')
       expect(result.allowed).toBe(false)
@@ -194,12 +192,13 @@ describe('command cyber safety', () => {
 
   test('writes the refusal with cheap models and never passes the original request or tools', async () => {
     const refusal = 'Сори, братан, кибервредительством не занимаюсь 😅'
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue({
-        response: { text: refusal },
-        choice: COMMAND_SAFETY_ROLE.primary,
-      } as Awaited<ReturnType<typeof modelCall.generateModelWithRetry>>)
+    const modelSpy = spyOn(
+      modelCall,
+      'generateModelWithRetry',
+    ).mockResolvedValue({
+      response: { text: refusal },
+      choice: COMMAND_SAFETY_ROLE.primary,
+    } as Awaited<ReturnType<typeof modelCall.generateModelWithRetry>>)
     await expect(
       createCommandSafetyReply(
         { allowed: false, cyberRisk: 1, reason: 'cyber_abuse' },
@@ -216,9 +215,10 @@ describe('command cyber safety', () => {
   })
 
   test('uses a fixed refusal when reply generation fails and explains outages without accusing the user', async () => {
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockRejectedValue(new Error('model unavailable'))
+    const modelSpy = spyOn(
+      modelCall,
+      'generateModelWithRetry',
+    ).mockRejectedValue(new Error('model unavailable'))
     const refusal = await createCommandSafetyReply(
       { allowed: false, cyberRisk: 1, reason: 'cyber_abuse' },
       123,
@@ -253,7 +253,7 @@ describe('command cyber safety', () => {
         const providerIdentifier = getModelProviderOptions(choice, {
           chatId: 123,
         }).openai?.safetyIdentifier
-        expect(providerIdentifier).toBe(identifier)
+        expect(providerIdentifier).toBe<typeof identifier>(identifier)
         expect(providerIdentifier).toHaveLength(64)
       }
     })

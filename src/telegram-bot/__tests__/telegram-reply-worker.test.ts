@@ -1,4 +1,6 @@
+import { mock, spyOn } from 'bun:test'
 import { Api, Bot } from 'grammy/web'
+
 import type { Context as LambdaContext } from 'aws-lambda'
 import type { Update } from 'grammy/types'
 
@@ -19,27 +21,27 @@ const update = {
 const context = { awsRequestId: 'request-1' } as LambdaContext
 
 describe('telegram reply worker', () => {
-  let handleUpdate: jest.SpyInstance
+  let handleUpdate: ReturnType<typeof mock>
 
   beforeEach(() => {
-    jest.spyOn(Api.prototype, 'getMe').mockResolvedValue({
+    spyOn(Api.prototype, 'getMe').mockResolvedValue({
       id: 100,
       is_bot: true,
       username: 'OurBot',
     } as Bot['botInfo'])
-    handleUpdate = jest.spyOn(Bot.prototype, 'handleUpdate')
-    jest
-      .spyOn(common, 'runIdempotentWorkerTask')
-      .mockImplementation(async ({ task }) => ({
+    handleUpdate = spyOn(Bot.prototype, 'handleUpdate')
+    spyOn(common, 'runIdempotentWorkerTask').mockImplementation(
+      async ({ task }) => ({
         duplicate: false,
         value: await task(),
-      }))
-    jest.spyOn(common.logger, 'warn').mockImplementation(() => {})
-    jest.spyOn(common.logger, 'error').mockImplementation(() => {})
+      }),
+    )
+    spyOn(common.logger, 'warn').mockImplementation(() => {})
+    spyOn(common.logger, 'error').mockImplementation(() => {})
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('completes a command Telegram permanently rejects', async () => {

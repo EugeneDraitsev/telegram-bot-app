@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import { animateGiphyText } from '../animate-gif.tool'
 
 const MOCK_ANIMATED_GIF = {
@@ -11,9 +13,7 @@ const MOCK_ANIMATED_GIF = {
 }
 
 const mockGiphyResponse = (data: unknown[]) =>
-  jest
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ data }) as never)
+  spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data }) as never)
 
 describe('animateGiphyText', () => {
   const originalEnv = process.env
@@ -24,7 +24,7 @@ describe('animateGiphyText', () => {
 
   afterEach(() => {
     process.env = originalEnv
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('should return a media URL from animate results', async () => {
@@ -47,9 +47,7 @@ describe('animateGiphyText', () => {
   })
 
   test('should propagate API errors', async () => {
-    jest
-      .spyOn(globalThis, 'fetch')
-      .mockRejectedValue(new Error('Animate failed'))
+    spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Animate failed'))
 
     await expect(animateGiphyText('test')).rejects.toThrow('Animate failed')
   })

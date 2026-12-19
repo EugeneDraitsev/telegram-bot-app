@@ -12,6 +12,6 @@
     "forceConsistentCasingInFileNames": true,
     "allowSyntheticDefaultImports": true,
     "jsx": "react-jsx",
-    "types": ["node", "jest"]
+    "types": ["node", "bun-types", "bun-types/test-globals"]
   }
 }

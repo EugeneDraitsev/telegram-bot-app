@@ -1,19 +1,21 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { handleMessageWithAgent } from '..'
+import * as common from '@tg-bot/common'
 
 describe('handleMessageWithAgent', () => {
   beforeEach(() => {
-    jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
+    spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('returns early when message has no chat id', async () => {
-    const enqueueSpy = jest.spyOn(common, 'enqueueAgentWorker')
+    const enqueueSpy = spyOn(common, 'enqueueAgentWorker')
     const message = {} as Message
 
     await handleMessageWithAgent(message)
@@ -22,8 +24,8 @@ describe('handleMessageWithAgent', () => {
   })
 
   test('does not enqueue a disabled chat', async () => {
-    jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(false)
-    const enqueueSpy = jest.spyOn(common, 'enqueueAgentWorker')
+    spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(false)
+    const enqueueSpy = spyOn(common, 'enqueueAgentWorker')
 
     await handleMessageWithAgent({ chat: { id: 123 } } as Message)
 
@@ -31,11 +33,9 @@ describe('handleMessageWithAgent', () => {
   })
 
   test('queues an enabled chat candidate', async () => {
-    const enqueueSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const enqueueSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
 
     await handleMessageWithAgent({ chat: { id: 123 } } as Message)
 
@@ -49,9 +49,9 @@ describe('handleMessageWithAgent', () => {
       resolveEnqueue = () => resolve({} as EnqueueAck)
     })
 
-    const enqueueSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockReturnValue(enqueuePromise)
+    const enqueueSpy = spyOn(common, 'enqueueAgentWorker').mockReturnValue(
+      enqueuePromise,
+    )
 
     const message = { chat: { id: 123 } } as Message
 
@@ -72,11 +72,9 @@ describe('handleMessageWithAgent', () => {
   })
 
   test('strips command text and bypasses reply gate for explicit command jobs', async () => {
-    const enqueueSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const enqueueSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
 
     const message = {
       message_id: 10,
@@ -104,7 +102,7 @@ describe('handleMessageWithAgent', () => {
 
   test('propagates enqueue failures so Telegram can retry the update', async () => {
     const error = new Error('SQS enqueue failed')
-    jest.spyOn(common, 'enqueueAgentWorker').mockRejectedValue(error)
+    spyOn(common, 'enqueueAgentWorker').mockRejectedValue(error)
 
     await expect(
       handleMessageWithAgent({ chat: { id: 123 } } as Message),

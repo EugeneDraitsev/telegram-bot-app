@@ -1,14 +1,15 @@
 import sharp from 'sharp'
+
 import type { APIGatewayProxyHandler } from 'aws-lambda'
 
+import { getCurrencyRatesSvg } from './currency-rates.component'
+import { getDailyUsersBarsSvg } from './daily-users-bars.component'
+import { getMetricsDashboardSvg } from './metrics-dashboard.component'
 import {
   type CurrencyRateSection,
   get24hChatStats,
   type MetricsReport,
 } from '@tg-bot/common'
-import { getCurrencyRatesSvg } from './currency-rates.component'
-import { getDailyUsersBarsSvg } from './daily-users-bars.component'
-import { getMetricsDashboardSvg } from './metrics-dashboard.component'
 
 type CurrencyRatesEvent = {
   currencyBackgroundImage?: string

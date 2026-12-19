@@ -1,7 +1,8 @@
+import { mock, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import {
   MAX_SERIAL_TOOL_CALLS_PER_ROUND,
   TOOL_CALL_TIMEOUT_MS,
@@ -22,6 +23,7 @@ import {
   runWithToolContext,
 } from '../context'
 import { generateVoiceTool } from '../generate-voice.tool'
+import * as common from '@tg-bot/common'
 
 const message = { chat: { id: 123 }, message_id: 55 } as Message
 
@@ -43,7 +45,7 @@ function configuredNumber(file: string, blockName: string, field: string) {
 }
 
 describe('generate_voice tool', () => {
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => mock.restore())
 
   test.each([
     ['chat', CHAT_ROLE],
@@ -89,7 +91,7 @@ describe('generate_voice tool', () => {
 
   test('passes voice design and delivery to Gemini and queues the resulting voice', async () => {
     const buffer = Buffer.from('OggS')
-    const generate = jest.spyOn(tts, 'generateVoice').mockResolvedValue(buffer)
+    const generate = spyOn(tts, 'generateVoice').mockResolvedValue(buffer)
     await runWithToolContext(message, undefined, async () => {
       await generateVoiceTool.execute({
         text: ' hello ',
@@ -107,7 +109,7 @@ describe('generate_voice tool', () => {
   })
 
   test('rejects a missing text without calling the service', async () => {
-    const generate = jest.spyOn(tts, 'generateVoice')
+    const generate = spyOn(tts, 'generateVoice')
     await runWithToolContext(message, undefined, async () => {
       await expect(generateVoiceTool.execute({ text: 123 })).rejects.toThrow(
         'Text cannot be empty',
@@ -118,10 +120,10 @@ describe('generate_voice tool', () => {
   })
 
   test('does not spend a voice call after another tool claims media generation', async () => {
-    jest.spyOn(common, 'getGoogleApiKey').mockReturnValue('test-key')
-    const fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(Response.json({}))
+    spyOn(common, 'getGoogleApiKey').mockReturnValue('test-key')
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({}),
+    )
     await runWithToolContext(message, undefined, async () => {
       claimGeneratedMedia()
       await expect(

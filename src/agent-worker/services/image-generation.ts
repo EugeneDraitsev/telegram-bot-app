@@ -1,5 +1,6 @@
 import { generateImage } from 'ai'
 
+import { trackToolModelCall } from '../tools/context'
 import {
   buildImageGenerationPrompt,
   clamp,
@@ -10,7 +11,6 @@ import {
   logger,
   NANO_BANANA_IMAGE_MODEL,
 } from '@tg-bot/common'
-import { trackToolModelCall } from '../tools/context'
 
 const FLARE = {
   provider: 'openai',
@@ -24,9 +24,7 @@ const SUNBURST = {
 } as const
 
 type ImageModel =
-  | typeof FLARE
-  | typeof SUNBURST
-  | typeof NANO_BANANA_IMAGE_MODEL
+  typeof FLARE | typeof SUNBURST | typeof NANO_BANANA_IMAGE_MODEL
 
 const IMAGE_ATTEMPT_TIMEOUT_MS = 55_000
 export const IMAGE_TOOL_TIMEOUT_MS = IMAGE_ATTEMPT_TIMEOUT_MS * 2 + 10_000

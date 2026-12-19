@@ -1,10 +1,10 @@
-import * as common from '@tg-bot/common'
+import { mock, spyOn } from 'bun:test'
+
 import type { TelegramApi, WidgetResponse } from '../../types'
 import { sendResponses } from '../delivery'
+import * as common from '@tg-bot/common'
 
-const mockLoggerWarn = jest
-  .spyOn(common.logger, 'warn')
-  .mockImplementation(() => {})
+const mockLoggerWarn = spyOn(common.logger, 'warn').mockImplementation(() => {})
 
 afterAll(() => mockLoggerWarn.mockRestore())
 
@@ -14,12 +14,12 @@ const widget: WidgetResponse = {
   fallbackText: 'Sales: 10, 20, 30',
 }
 
-function createApi(sendWidget: jest.Mock) {
+function createApi(sendWidget: ReturnType<typeof mock>) {
   const api = {
-    sendRichMessage: jest.fn().mockResolvedValue({ message_id: 8 }),
-    sendMessage: jest.fn().mockResolvedValue({ message_id: 1 }),
-    sendPhoto: jest.fn().mockResolvedValue({ message_id: 2 }),
-    sendVoice: jest.fn().mockResolvedValue({ message_id: 3 }),
+    sendRichMessage: mock().mockResolvedValue({ message_id: 8 }),
+    sendMessage: mock().mockResolvedValue({ message_id: 1 }),
+    sendPhoto: mock().mockResolvedValue({ message_id: 2 }),
+    sendVoice: mock().mockResolvedValue({ message_id: 3 }),
     raw: { sendWidget },
   }
   return api as typeof api & TelegramApi
@@ -27,9 +27,9 @@ function createApi(sendWidget: jest.Mock) {
 
 describe('sendResponses with a widget', () => {
   test('sends the widget with a short text as its caption', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
     const api = createApi(sendWidget)
-    const onDelivered = jest.fn()
+    const onDelivered = mock()
 
     await sendResponses({
       api,
@@ -52,7 +52,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('prefers the text the model wrote over the tool caption', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
 
     await sendResponses({
       api: createApi(sendWidget),
@@ -72,7 +72,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('sends the widget alone when there is no text', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
 
     await sendResponses({
       api: createApi(sendWidget),
@@ -84,7 +84,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('delivers every queued widget, with the text on the last one', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
     const second = { ...widget, html: '<!doctype html><p>second</p>' }
 
     await sendResponses({
@@ -107,7 +107,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('sends a widget and a generated image as separate messages', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
     const api = createApi(sendWidget)
 
     await sendResponses({
@@ -132,7 +132,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('still sends a voice message queued beside a widget', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
     const api = createApi(sendWidget)
 
     await sendResponses({
@@ -146,7 +146,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('sends a text too long for a caption as a reply to the widget', async () => {
-    const sendWidget = jest.fn().mockResolvedValue({ message_id: 5 })
+    const sendWidget = mock().mockResolvedValue({ message_id: 5 })
     const api = createApi(sendWidget)
     const longText = 'word '.repeat(300).trim()
 
@@ -166,7 +166,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('falls back to the text and the plain version when Telegram rejects the widget', async () => {
-    const sendWidget = jest.fn().mockRejectedValue(new Error('too large'))
+    const sendWidget = mock().mockRejectedValue(new Error('too large'))
     const api = createApi(sendWidget)
 
     await sendResponses({
@@ -184,7 +184,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('falls back to the plain version when the raw API is unavailable', async () => {
-    const api = createApi(jest.fn())
+    const api = createApi(mock())
     api.raw = undefined as never
 
     await sendResponses({ api, chatId: 42, responses: [widget] })

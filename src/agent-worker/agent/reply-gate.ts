@@ -4,8 +4,15 @@
 
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
+
 import type { Message } from 'grammy/types'
 
+import {
+  getModelProviderOptions,
+  type ModelChoice,
+  REPLY_GATE_ROLE,
+} from './models'
+import { withTimeout } from './utils'
 import {
   type BotIdentity,
   getAiSdkLanguageModel,
@@ -17,12 +24,6 @@ import {
   logger,
   recordMetric,
 } from '@tg-bot/common'
-import {
-  getModelProviderOptions,
-  type ModelChoice,
-  REPLY_GATE_ROLE,
-} from './models'
-import { withTimeout } from './utils'
 
 const replyGateOutput = Output.object({
   schema: z.object({
@@ -272,7 +273,9 @@ export async function shouldEngageWithMessage(params: {
       instructions,
       prompt,
     })
-  } catch {}
+  } catch {
+    // The failed attempt is recorded before trying the fallback below.
+  }
 
   logger.warn(
     {

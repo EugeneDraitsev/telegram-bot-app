@@ -1,31 +1,31 @@
+import { type Mock, mock, vi } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
 import { getRawHistory } from '../../upstash'
 import { getMediaGroupMessages } from '../media-group.utils'
 
-jest.mock('../../upstash', () => ({
-  getRawHistory: jest.fn(),
+void mock.module('../../upstash', () => ({
+  getRawHistory: mock(),
 }))
 
-const mockGetRawHistory = getRawHistory as jest.MockedFunction<
-  typeof getRawHistory
->
+const mockGetRawHistory = getRawHistory as Mock<typeof getRawHistory>
 
 async function advanceAlbumWait() {
-  jest.advanceTimersByTime(4_000)
+  vi.advanceTimersByTime(4_000)
   await Promise.resolve()
   await Promise.resolve()
 }
 
 describe('getMediaGroupMessages', () => {
   beforeEach(() => {
-    jest.clearAllMocks()
-    jest.useRealTimers()
+    mock.clearAllMocks()
+    vi.useRealTimers()
   })
 
   afterEach(() => {
-    jest.useRealTimers()
+    vi.useRealTimers()
   })
 
   test('returns empty array when context has no message', async () => {
@@ -50,7 +50,7 @@ describe('getMediaGroupMessages', () => {
   })
 
   test('collects messages from current media group and excludes current message', async () => {
-    jest.useFakeTimers()
+    vi.useFakeTimers()
 
     const history = [
       { message_id: 10, media_group_id: 'group_1' },
@@ -73,11 +73,11 @@ describe('getMediaGroupMessages', () => {
     const result = await resultPromise
 
     expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-    expect(result).toEqual([{ message_id: 11, media_group_id: 'group_1' }])
+    expect(result).toEqual([history[1]])
   })
 
   test('reads current media group after waiting for sibling messages', async () => {
-    jest.useFakeTimers()
+    vi.useFakeTimers()
 
     const fullHistory = [
       { message_id: 10, media_group_id: 'group_1' },
@@ -100,14 +100,11 @@ describe('getMediaGroupMessages', () => {
     const result = await resultPromise
 
     expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-    expect(result).toEqual([
-      { message_id: 11, media_group_id: 'group_1' },
-      { message_id: 12, media_group_id: 'group_1' },
-    ])
+    expect(result).toEqual(fullHistory.slice(1))
   })
 
   test('collects messages from replied media group without waiting', async () => {
-    jest.useFakeTimers()
+    vi.useFakeTimers()
 
     const history = [
       { message_id: 20, media_group_id: 'group_reply' },
@@ -131,9 +128,6 @@ describe('getMediaGroupMessages', () => {
     const result = await resultPromise
 
     expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-    expect(result).toEqual([
-      { message_id: 20, media_group_id: 'group_reply' },
-      { message_id: 21, media_group_id: 'group_reply' },
-    ])
+    expect(result).toEqual(history.slice(0, 2))
   })
 })

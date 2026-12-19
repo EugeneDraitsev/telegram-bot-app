@@ -1,7 +1,9 @@
 import { webhookCallback } from 'grammy/web'
-import type { Handler, Context as LambdaContext, SQSEvent } from 'aws-lambda'
+
+import type { Context as LambdaContext, Handler, SQSEvent } from 'aws-lambda'
 import type { Update } from 'grammy/types'
 
+import { setupReplyCommands } from './setup-reply-commands'
 import {
   createBot,
   handleSqsWorkerEvent,
@@ -9,12 +11,10 @@ import {
   logger,
   runIdempotentWorkerTask,
 } from '@tg-bot/common'
-import { setupAllCommands } from './setup-commands'
 
 const bot = createBot()
 
-// Setup all commands with sync mode (no Lambda deferral)
-setupAllCommands(bot, false)
+setupReplyCommands(bot)
 
 const handleUpdate = webhookCallback(bot, 'aws-lambda-async', {
   // 5 minutes timeout

@@ -2,9 +2,9 @@
  * Tool for rendering LaTeX through Telegram Rich Message math blocks.
  */
 
-import { escapeHtml } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { escapeHtml } from '@tg-bot/common'
 
 const MAX_LATEX_CHARS = 4_000
 const MAX_CONTEXT_TEXT_CHARS = 800

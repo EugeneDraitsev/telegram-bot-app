@@ -1,0 +1,13 @@
+[fmt]
+singleQuote = true
+semi = false
+
+[fmt.sortImports]
+internalPattern = ["@tg-bot/"]
+groups = [["builtin", "external"], ["type-builtin", "type-external"], ["internal", "parent", "sibling", "index"]]
+
+[lint.rules]
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+# Tool errors intentionally omit upstream exceptions from model-facing messages.
+"preserve-caught-error" = "off"

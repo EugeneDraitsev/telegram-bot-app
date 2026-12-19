@@ -1,24 +1,24 @@
+import { mock, spyOn, vi } from 'bun:test'
+
 import * as common from '@tg-bot/common'
 
-const mockGenerateText = jest.fn()
-const mockRecordMetric = jest
-  .spyOn(common, 'recordMetric')
-  .mockResolvedValue(undefined)
+const mockGenerateText = mock()
+const mockRecordMetric = spyOn(common, 'recordMetric').mockResolvedValue(
+  undefined,
+)
 
-jest
-  .spyOn(common, 'getAiSdkLanguageModel')
-  .mockImplementation(
-    (config) =>
-      `${config.provider}/${config.model}` as unknown as ReturnType<
-        typeof common.getAiSdkLanguageModel
-      >,
-  )
+spyOn(common, 'getAiSdkLanguageModel').mockImplementation(
+  (config) =>
+    `${config.provider}/${config.model}` as unknown as ReturnType<
+      typeof common.getAiSdkLanguageModel
+    >,
+)
 
-jest.mock('ai', () => ({
+void mock.module('ai', () => ({
   generateText: (...args: unknown[]) => mockGenerateText(...args),
 }))
 
-jest.mock('../config', () => ({
+void mock.module('../config', () => ({
   MAX_RETRIES: 1,
   RETRY_BASE_DELAY_MS: 0,
 }))
@@ -38,14 +38,14 @@ const nano = {
 
 describe('model-call', () => {
   afterAll(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   beforeEach(() => {
-    jest.useRealTimers()
+    vi.useRealTimers()
     mockGenerateText.mockReset()
     mockRecordMetric.mockReset()
-    jest.clearAllMocks()
+    mock.clearAllMocks()
   })
 
   test('retries retryable AI SDK generation errors', async () => {
@@ -68,7 +68,7 @@ describe('model-call', () => {
           timeoutMs: 45_000,
         },
       ),
-    ).resolves.toEqual(response)
+    ).resolves.toEqual<typeof response>(response)
 
     expect(mockGenerateText).toHaveBeenCalledTimes(2)
     expect(mockGenerateText).toHaveBeenCalledWith(
@@ -116,7 +116,7 @@ describe('model-call', () => {
           timeoutMs: CHAT_ROLE.timeoutMs,
         },
       ),
-    ).resolves.toEqual(response)
+    ).resolves.toEqual<typeof response>(response)
 
     expect(mockGenerateText).toHaveBeenCalledTimes(4)
     expect(mockGenerateText).toHaveBeenNthCalledWith(

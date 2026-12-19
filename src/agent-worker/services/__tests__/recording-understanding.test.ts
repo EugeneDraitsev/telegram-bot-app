@@ -1,11 +1,13 @@
 import { createOpenAI } from '@ai-sdk/openai'
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { RECORDING_ROLE } from '../../agent/models'
 import { runWithToolContext } from '../../tools/context'
 import { inspectRecording } from '../recording-understanding'
 import * as voice from '../voice-transcription'
+import * as common from '@tg-bot/common'
 
 const originalApiKey = process.env.OPENAI_API_KEY
 const message = { chat: { id: 123 }, from: { id: 7 }, message_id: 1 } as Message
@@ -40,8 +42,8 @@ const answer = (videoRead = false) =>
 
 beforeEach(() => {
   process.env.OPENAI_API_KEY = 'test-key'
-  jest.spyOn(common, 'recordMetric').mockResolvedValue(undefined)
-  jest.spyOn(common, 'getAiSdkOpenAiProvider').mockReturnValue(
+  spyOn(common, 'recordMetric').mockResolvedValue(undefined)
+  spyOn(common, 'getAiSdkOpenAiProvider').mockReturnValue(
     createOpenAI({
       apiKey: 'test-key',
       fetch: ((url, init) => fetch(url, init)) as typeof fetch,
@@ -50,14 +52,13 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  jest.restoreAllMocks()
+  mock.restore()
   if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY
   else process.env.OPENAI_API_KEY = originalApiKey
 })
 
 test('uploads once, enables hosted video reads and deletes the temporary file', async () => {
-  const calls = jest
-    .spyOn(globalThis, 'fetch')
+  const calls = spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ id: 'file-123' }))
     .mockResolvedValueOnce(answer(true))
     .mockResolvedValueOnce(Response.json({ id: 'file-123', deleted: true }))
@@ -101,8 +102,7 @@ test('uploads once, enables hosted video reads and deletes the temporary file', 
 })
 
 test('ignores a description without a completed video read', async () => {
-  const calls = jest
-    .spyOn(globalThis, 'fetch')
+  const calls = spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ id: 'file-123' }))
     .mockResolvedValueOnce(answer())
     .mockResolvedValueOnce(Response.json({ id: 'file-123', deleted: true }))
@@ -111,19 +111,17 @@ test('ignores a description without a completed video read', async () => {
 })
 
 test('a cleanup error does not discard the video analysis', async () => {
-  jest
-    .spyOn(globalThis, 'fetch')
+  spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ id: 'file-123' }))
     .mockResolvedValueOnce(answer(true))
     .mockRejectedValueOnce(new Error('cleanup timeout'))
-  const warn = jest.spyOn(common.logger, 'warn').mockImplementation(() => {})
+  const warn = spyOn(common.logger, 'warn').mockImplementation(() => {})
   await expect(inspect(video)).resolves.toBe('At 0:05.')
   expect(warn).toHaveBeenCalledWith('recording.cleanup_failed')
 })
 
 test('cleans up after a failed read and skips expired requests', async () => {
-  const calls = jest
-    .spyOn(globalThis, 'fetch')
+  const calls = spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ id: 'file-123' }))
     .mockResolvedValueOnce(new Response(null, { status: 400 }))
     .mockResolvedValueOnce(Response.json({ id: 'file-123', deleted: true }))
@@ -134,11 +132,10 @@ test('cleans up after a failed read and skips expired requests', async () => {
 })
 
 test('sends OGG directly as input_audio and falls back to transcription on failure', async () => {
-  const transcribe = jest
-    .spyOn(voice, 'transcribeVoice')
-    .mockResolvedValue('fallback')
-  const calls = jest
-    .spyOn(globalThis, 'fetch')
+  const transcribe = spyOn(voice, 'transcribeVoice').mockResolvedValue(
+    'fallback',
+  )
+  const calls = spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(answer())
     .mockResolvedValueOnce(new Response(null, { status: 400 }))
   await expect(inspect(audio)).resolves.toBe('At 0:05.')

@@ -1,12 +1,12 @@
+import { buildWeatherWidgetHtml } from '../external-apis/weather-widget'
+import { buildMetricsWidgetHtml } from '../users/metrics-widget'
+import { buildStatisticsWidgetHtml } from '../users/statistics-widget'
 import {
   buildMetricsReport,
   type MetricEntry,
   type UserStat,
   type WeatherData,
 } from '@tg-bot/common'
-import { buildWeatherWidgetHtml } from '../external-apis/weather-widget'
-import { buildMetricsWidgetHtml } from '../users/metrics-widget'
-import { buildStatisticsWidgetHtml } from '../users/statistics-widget'
 
 const NOW = Date.UTC(2026, 10, 12, 12)
 
@@ -115,20 +115,17 @@ const weather: WeatherData = {
 }
 
 const metricsReport = buildMetricsReport(
-  Array.from(
-    { length: 40 },
-    (_, index): MetricEntry => ({
-      type: index % 2 ? 'tool_call' : 'model_call',
-      source: 'agentic',
-      name: `operation_${index % 3}`,
-      model: 'openai/gpt-6-luna',
-      chatId: 1,
-      durationMs: 1_000 + index,
-      success: index % 5 > 0,
-      status: index % 5 ? 'success' : 'timeout',
-      timestamp: NOW - index * 30 * 60 * 1000,
-    }),
-  ),
+  Array.from({ length: 40 }, (_, index): MetricEntry => ({
+    type: index % 2 ? 'tool_call' : 'model_call',
+    source: 'agentic',
+    name: `operation_${index % 3}`,
+    model: 'openai/gpt-6-luna',
+    chatId: 1,
+    durationMs: 1_000 + index,
+    success: index % 5 > 0,
+    status: index % 5 ? 'success' : 'timeout',
+    timestamp: NOW - index * 30 * 60 * 1000,
+  })),
   24,
   NOW,
 )

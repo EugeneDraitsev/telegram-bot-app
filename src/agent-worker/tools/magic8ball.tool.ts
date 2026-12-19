@@ -2,9 +2,9 @@
  * Magic 8 Ball tool - random prediction with sticker
  */
 
-import { getMagic8BallStickerId } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { getMagic8BallStickerId } from '@tg-bot/common'
 
 export const magic8BallTool: AgentTool = {
   execution: ['terminal'],

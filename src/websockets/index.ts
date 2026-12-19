@@ -2,11 +2,19 @@ import {
   ApiGatewayManagementApiClient,
   PostToConnectionCommand,
 } from '@aws-sdk/client-apigatewaymanagementapi'
+
 import type {
   APIGatewayProxyResult,
   APIGatewayProxyWebsocketEventV2,
 } from 'aws-lambda'
 
+import type {
+  Connection,
+  ConnectionIndexRecord,
+  MessageCounts,
+  StatsErrorPayload,
+  StatsPayload,
+} from './types'
 import {
   chatConnectionsQuery,
   dynamoDeleteItem,
@@ -21,13 +29,6 @@ import {
   TtlCache,
   verifyStatisticsAccessToken,
 } from '@tg-bot/common'
-import type {
-  Connection,
-  ConnectionIndexRecord,
-  MessageCounts,
-  StatsErrorPayload,
-  StatsPayload,
-} from './types'
 
 type StatsBodyParseResult =
   | { kind: 'ok'; value: { chatId?: unknown; accessToken?: unknown } }

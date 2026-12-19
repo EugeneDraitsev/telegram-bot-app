@@ -1,9 +1,9 @@
-import { createBot } from '@tg-bot/common'
 import {
   getCurrencyMessages,
   SCHEDULED_CURRENCY_MESSAGE_OPTIONS,
   sendCurrencyMessages,
 } from './currency'
+import { createBot } from '@tg-bot/common'
 
 const CHAT_IDS = ['-1001306676509.0']
 

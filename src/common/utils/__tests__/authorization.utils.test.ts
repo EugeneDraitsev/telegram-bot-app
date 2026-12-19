@@ -1,3 +1,5 @@
+import { mock } from 'bun:test'
+
 import type { Api } from 'grammy'
 import type { Message } from 'grammy/types'
 
@@ -11,7 +13,7 @@ const groupMessage = {
 
 function apiWithStatus(status: string) {
   return {
-    getChatMember: jest.fn().mockResolvedValue({ status }),
+    getChatMember: mock().mockResolvedValue({ status }),
   } as unknown as Pick<Api, 'getChatMember'>
 }
 
@@ -31,7 +33,7 @@ describe('isMessageAuthorChatAdmin', () => {
     ).toBe(false)
 
     const failingApi = {
-      getChatMember: jest.fn().mockRejectedValue(new Error('Telegram error')),
+      getChatMember: mock().mockRejectedValue(new Error('Telegram error')),
     } as unknown as Pick<Api, 'getChatMember'>
     expect(await isMessageAuthorChatAdmin(groupMessage, failingApi)).toBe(false)
   })

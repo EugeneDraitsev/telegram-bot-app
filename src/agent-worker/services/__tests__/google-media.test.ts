@@ -1,6 +1,6 @@
 import { type InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
+import { mock, spyOn } from 'bun:test'
 
-import type { MediaBuffer } from '@tg-bot/common'
 import {
   generateLyriaMusic,
   generateOmniVideo,
@@ -14,6 +14,7 @@ import {
   prepareOmniMedia,
   shortenOmniVideos,
 } from '../google-media'
+import type { MediaBuffer } from '@tg-bot/common'
 
 const originalGeminiApiKey = process.env.GEMINI_API_KEY
 const originalGoogleApiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY
@@ -71,21 +72,19 @@ function musicResponse() {
   })
 }
 
-const mockFetch = jest.fn<
-  Promise<Response>,
-  [input: string, init: RequestInit]
->()
+const mockFetch =
+  mock<(input: string, init: RequestInit) => Promise<Response>>()
 
 describe('Google media through the Interactions API', () => {
-  let fetchSpy: ReturnType<typeof jest.spyOn>
+  let fetchSpy: ReturnType<typeof spyOn>
 
   beforeEach(() => {
     process.env.GEMINI_API_KEY = 'test-key'
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY
     mockFetch.mockReset()
-    fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(mockFetch as unknown as typeof fetch)
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+      mockFetch as unknown as typeof fetch,
+    )
   })
 
   afterEach(() => {
@@ -331,7 +330,7 @@ describe('Google media through the Interactions API', () => {
 
   test('requests Lyria 4 on v1beta and reads audio and lyrics without a stored id', async () => {
     mockFetch.mockResolvedValue(musicResponse())
-    const timeout = jest.spyOn(AbortSignal, 'timeout')
+    const timeout = spyOn(AbortSignal, 'timeout')
     try {
       const result = await generateLyriaMusic({
         prompt: ' Cheerful synth pop ',
@@ -580,7 +579,7 @@ describe('Google media through the Interactions API', () => {
           { status: 400 },
         ),
       )
-      const trimmer = jest.spyOn(LambdaClient.prototype, 'send')
+      const trimmer = spyOn(LambdaClient.prototype, 'send')
       try {
         await expect(
           generateOmniVideo({
@@ -659,7 +658,7 @@ describe('Google media through the Interactions API', () => {
     }
 
     // The trimmer answers the frame request with two JPEG stills.
-    jest.spyOn(LambdaClient.prototype, 'send').mockImplementation((() =>
+    spyOn(LambdaClient.prototype, 'send').mockImplementation((() =>
       Promise.resolve({
         Payload: new TextEncoder().encode(
           JSON.stringify({
@@ -697,7 +696,7 @@ describe('Google media through the Interactions API', () => {
       'text',
     ])
     expect(retry.response_format.duration).toBe('10s')
-    jest.restoreAllMocks()
+    mock.restore()
     delete process.env.VIDEO_TRIMMER_FUNCTION_NAME
   })
 
@@ -736,9 +735,9 @@ describe('Omni input video trimming', () => {
   function mockTrimmer(
     implementation: (command: InvokeCommand) => unknown,
   ): void {
-    jest
-      .spyOn(LambdaClient.prototype, 'send')
-      .mockImplementation(implementation as never)
+    spyOn(LambdaClient.prototype, 'send').mockImplementation(
+      implementation as never,
+    )
   }
 
   function trimmerReply(video: string) {
@@ -758,7 +757,7 @@ describe('Omni input video trimming', () => {
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
     delete process.env.VIDEO_TRIMMER_FUNCTION_NAME
   })
 
@@ -820,9 +819,8 @@ describe('Omni input video trimming', () => {
   })
 
   test('leaves short videos and non-Telegram media untouched', async () => {
-    const send = jest
-      .spyOn(LambdaClient.prototype, 'send')
-      .mockImplementation((() => Promise.resolve(trimmerReply('x'))) as never)
+    const send = spyOn(LambdaClient.prototype, 'send').mockImplementation((() =>
+      Promise.resolve(trimmerReply('x'))) as never)
 
     const shortVideo: MediaBuffer = { ...longVideoNote, durationSeconds: 9 }
     const withoutFileId: MediaBuffer = { ...longVideoNote, fileId: undefined }

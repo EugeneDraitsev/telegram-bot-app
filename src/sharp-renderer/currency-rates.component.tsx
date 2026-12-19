@@ -1,4 +1,5 @@
 import ReactDOMServer from 'react-dom/server'
+
 import type { ReactNode } from 'react'
 
 import type { CurrencyRateSection } from '@tg-bot/common'

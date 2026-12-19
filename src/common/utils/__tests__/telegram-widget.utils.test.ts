@@ -1,3 +1,5 @@
+import { mock } from 'bun:test'
+
 import {
   buildWidgetHtml,
   fitsWidgetLimits,
@@ -10,7 +12,7 @@ const widget = { html: '<b>hi</b>' }
 describe('trySendWidget', () => {
   test('sends through the raw Bot API with reply and topic', async () => {
     const message = { message_id: 2 }
-    const sendWidget = jest.fn(() => Promise.resolve(message))
+    const sendWidget = mock(() => Promise.resolve(message))
 
     const sent = await trySendWidget({
       api: { raw: { sendWidget } } as never,
@@ -30,7 +32,7 @@ describe('trySendWidget', () => {
   })
 
   test('skips chats where production Telegram delivers no widgets', async () => {
-    const sendWidget = jest.fn()
+    const sendWidget = mock()
 
     const sent = await trySendWidget({
       api: { raw: { sendWidget } } as never,
@@ -43,7 +45,7 @@ describe('trySendWidget', () => {
   })
 
   test('resolves to undefined when Telegram rejects the widget', async () => {
-    const sendWidget = jest.fn(() => Promise.reject(new Error('too large')))
+    const sendWidget = mock(() => Promise.reject(new Error('too large')))
 
     const sent = await trySendWidget({
       api: { raw: { sendWidget } } as never,

@@ -1,6 +1,10 @@
 import { z } from 'zod'
+
 import type { Message } from 'grammy/types'
 
+import { generateModelWithRetry } from './model-call'
+import { COMMAND_SAFETY_ROLE } from './models'
+import { extractErrorInfo } from './utils'
 import {
   getMessageContextText,
   getMessageSafetyIdentifier,
@@ -9,9 +13,6 @@ import {
   logger,
   recordMetric,
 } from '@tg-bot/common'
-import { generateModelWithRetry } from './model-call'
-import { COMMAND_SAFETY_ROLE } from './models'
-import { extractErrorInfo } from './utils'
 
 const QUESTION_NAME = 'cyber_abuse'
 export const COMMAND_CYBER_RISK_THRESHOLD = 0.5

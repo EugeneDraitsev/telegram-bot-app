@@ -1,13 +1,15 @@
+import { spyOn } from 'bun:test'
+
 import type { SQSEvent } from 'aws-lambda'
 import type { Chat, Message, User } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import activityWorker from '../activity-worker'
+import * as common from '@tg-bot/common'
 
-const recordChatActivityMock = jest.spyOn(common, 'recordChatActivity')
-const saveMessageMock = jest.spyOn(common, 'saveMessage')
-const loggerErrorMock = jest.spyOn(common.logger, 'error')
-const loggerWarnMock = jest.spyOn(common.logger, 'warn')
+const recordChatActivityMock = spyOn(common, 'recordChatActivity')
+const saveMessageMock = spyOn(common, 'saveMessage')
+const loggerErrorMock = spyOn(common.logger, 'error')
+const loggerWarnMock = spyOn(common.logger, 'warn')
 const lambdaContext = { awsRequestId: 'request-1' }
 
 describe('activity worker', () => {

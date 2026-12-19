@@ -3,6 +3,7 @@ import {
   type GetCommandInput,
   type PutCommandInput,
 } from '@aws-sdk/lib-dynamodb'
+import { mock, spyOn } from 'bun:test'
 
 import {
   DYNAMO_GET_TIMEOUT_MS,
@@ -18,16 +19,19 @@ import {
 
 describe('dynamo utils', () => {
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('dynamoGetItem should call send on dynamo object and return promise with result', async () => {
-    const sendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation(() => 'get response!!')
+    const sendSpy = spyOn(
+      DynamoDBDocumentClient.prototype,
+      'send',
+    ).mockResolvedValue({ $metadata: { requestId: 'get' } } as never)
 
     const options = {} as GetCommandInput
-    expect(await dynamoGetItem(options)).toEqual('get response!!')
+    expect(await dynamoGetItem(options)).toEqual({
+      $metadata: { requestId: 'get' },
+    })
     expect(sendSpy).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ abortSignal: expect.any(AbortSignal) }),
@@ -36,17 +40,18 @@ describe('dynamo utils', () => {
   })
 
   test('dynamoQuery should call send on dynamo object and return promise with result', async () => {
-    jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation(() => 'query response!!')
+    spyOn(DynamoDBDocumentClient.prototype, 'send').mockResolvedValue({
+      $metadata: { requestId: 'query' },
+    } as never)
 
     const options = {} as PutCommandInput
-    expect(await dynamoQuery(options)).toEqual('query response!!')
+    expect(await dynamoQuery(options)).toEqual({
+      $metadata: { requestId: 'query' },
+    })
   })
 
   test('dynamoBatchGetAll chunks requests at the DynamoDB limit', async () => {
-    const sendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const sendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
       .mockResolvedValueOnce({ Responses: { table: [{ id: 1 }] } } as never)
       .mockResolvedValueOnce({ Responses: { table: [{ id: 101 }] } } as never)
     const keys = Array.from({ length: 101 }, (_, index) => ({ id: index + 1 }))
@@ -72,8 +77,7 @@ describe('dynamo utils', () => {
   })
 
   test('dynamoBatchGetAll retries unprocessed keys', async () => {
-    const sendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const sendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
       .mockResolvedValueOnce({
         Responses: { table: [{ id: 1 }] },
         UnprocessedKeys: { table: { Keys: [{ id: 2 }] } },
@@ -93,8 +97,7 @@ describe('dynamo utils', () => {
   })
 
   test('dynamoQueryAll should collect all paginated query results', async () => {
-    const sendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const sendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
       .mockImplementationOnce(() =>
         Promise.resolve({
           Items: [{ id: 1 }],
@@ -114,8 +117,7 @@ describe('dynamo utils', () => {
   })
 
   test('dynamoCountAll sums Count across pages and never asks for items', async () => {
-    const sendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const sendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
       .mockImplementationOnce(() =>
         Promise.resolve({ Count: 900, LastEvaluatedKey: { date: 42 } }),
       )
@@ -139,16 +141,15 @@ describe('dynamo utils', () => {
   })
 
   test('dynamoCountAll treats a page without Count as zero', async () => {
-    jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementationOnce(() => Promise.resolve({}))
+    spyOn(DynamoDBDocumentClient.prototype, 'send').mockImplementationOnce(() =>
+      Promise.resolve({}),
+    )
 
     expect(await dynamoCountAll({ TableName: 'table' })).toBe(0)
   })
 
   test('dynamoScanAll should collect all paginated scan results', async () => {
-    const sendSpy = jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+    const sendSpy = spyOn(DynamoDBDocumentClient.prototype, 'send')
       .mockImplementationOnce(() =>
         Promise.resolve({
           Items: [{ id: 1 }],
@@ -168,19 +169,19 @@ describe('dynamo utils', () => {
   })
 
   test('dynamoDeleteItem should call send on dynamo object and return promise with result', async () => {
-    jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation(() => 'delete response!!')
+    spyOn(DynamoDBDocumentClient.prototype, 'send').mockResolvedValue({
+      $metadata: { requestId: 'delete' },
+    } as never)
 
-    expect(await dynamoDeleteItem({ TableName: 'table', Key: {} })).toEqual(
-      'delete response!!',
-    )
+    expect(await dynamoDeleteItem({ TableName: 'table', Key: {} })).toEqual({
+      $metadata: { requestId: 'delete' },
+    })
   })
 
   test('dynamoUpdateItem should call send on dynamo object and return promise with result', async () => {
-    jest
-      .spyOn(DynamoDBDocumentClient.prototype, 'send')
-      .mockImplementation(() => 'update response!!')
+    spyOn(DynamoDBDocumentClient.prototype, 'send').mockResolvedValue({
+      $metadata: { requestId: 'update' },
+    } as never)
 
     expect(
       await dynamoUpdateItem({
@@ -188,6 +189,6 @@ describe('dynamo utils', () => {
         Key: {},
         UpdateExpression: 'SET #value = :value',
       }),
-    ).toEqual('update response!!')
+    ).toEqual({ $metadata: { requestId: 'update' } })
   })
 })

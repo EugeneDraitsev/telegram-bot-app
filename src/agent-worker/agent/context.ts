@@ -1,11 +1,11 @@
 import type { Message } from 'grammy/types'
 
+import type { AgentResponse } from '../types'
 import {
   cleanModelMessage,
   getMessageContextText,
   type MediaBuffer,
 } from '@tg-bot/common'
-import type { AgentResponse } from '../types'
 
 interface BuildContextOptions {
   recentHistory?: string

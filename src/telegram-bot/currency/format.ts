@@ -1,5 +1,5 @@
-import { escapeHtml } from '@tg-bot/common'
 import type { CurrencyMessages, CurrencyRateSection } from './types'
+import { escapeHtml } from '@tg-bot/common'
 
 const COLUMN_GAP = 3
 const LEADING_SPACE_GUARD = '-'

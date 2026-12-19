@@ -279,6 +279,13 @@ Docker must be running. Start Serverless Offline and its ElasticMQ container:
 bun run start
 ```
 
+The local webhook accepts POST requests at `http://localhost:4000/local/`.
+Serverless Offline runs the handlers in Node.js. Both `/s` and `/x` invoke
+the local Sharp renderer on port 3002. The AOT build is optional.
+Use test credentials and data. Telegram, DynamoDB and Redis can still reach
+real services with the default configuration.
+Stop with `Ctrl+C` so Serverless can remove ElasticMQ cleanly.
+
 Outside AWS, video trimming and voice encoding use `ffmpeg` on `PATH`;
 point `FFMPEG_PATH` at a binary to override that.
 
@@ -309,13 +316,11 @@ The Lambda role can only scan the chat configuration/statistics tables and
 read or update the configuration table. It has no Redis, queue, model, or bot
 token access.
 
-Stop with `Ctrl+C` so Serverless can remove ElasticMQ cleanly.
-
 ## Checks
 
 ```sh
 bun run audit
-bun run biome
+bun run check
 bun run tsc
 bun test
 bun run build
@@ -324,6 +329,67 @@ bun run build
 Lambda bundles use Serverless Framework 4's built-in esbuild support. The
 separate `serverless-esbuild` plugin and its transitive `braces` dependency are
 not needed. `bun run audit` runs the full audit without advisory exclusions.
+
+Use the Bun version in `.bun-version` for installs and tests. Run `bun run fmt`
+to apply formatting and import sorting. Tests use Bun's built-in test runner
+and mocks from `bun:test`. The TypeScript check still uses `tsc`.
+
+Keep the webhook small by declaring non-agent command names in
+`src/telegram-bot/reply-command-names.ts`. Register the implementations only
+through `setup-reply-commands.ts`. The dispatch test checks that they match.
+
+### Bun AOT experiment
+
+The deployed functions still use Node.js 24 on arm64. Run `bun run aot:smoke`
+for compiled programs or `bun run aot:standalone` for standalone binaries.
+Both run the webhook against a local Lambda Runtime API, verify FIFO dispatch
+for every registered command, then feed the captured messages to a separately
+compiled reply worker. The worker runs each reply handler and serializes
+Telegram requests. The checks include real Sharp PNGs for `/s`, `/x` and
+currency, a private metrics widget, text fallbacks and duplicate delivery.
+The two renderer failures in the logs are intentional.
+
+The tests use synthetic data and local substitutes for Telegram, AWS, Redis
+and external providers. They stop at the queue for agent commands. The
+renderer runs outside the compiled programs. No cloud credentials are needed.
+
+On Linux arm64, `bun run aot:package` produces `.layers/aot/layer.zip`
+(the exact Bun runtime and executable bootstrap) and `webhook.zip` (the AOT
+program including the AWS SDK). Keep these two artifacts together.
+`standalone.zip` contains a self-contained executable built with `--trim`.
+Run the Bun AOT webhook experiment manually from GitHub Actions to build
+all three archives without AWS permissions. Pushes do not trigger this workflow.
+The additional `reply.aot` artifact is a test harness with mocked providers
+and must stay out of deployment packages.
+The experimental runtime supports only the webhook's async handler and the
+context fields it uses.
+
+To benchmark the same revision, run `bun run build` and put all three Linux
+archives in `.layers/aot/`. Use the AWS CLI and SDK with the same account.
+`bun run aot:benchmark --run` creates three temporary 512 MB arm64 functions,
+one layer, a private S3 bucket and an execution role without attached policies
+in eu-central-1. It makes 180 billable invocations, then deletes the resources.
+If interrupted, use the printed `tg-bun-probe-` name to identify any leftovers.
+
+The probe sends a synthetic Telegram update without a message. It exercises
+webhook startup, authentication and parsing, with no queue writes, model
+calls or live bot credentials. Each function receives 20 rounds of three
+calls. An environment variable changes between rounds. Lambda REPORT lines
+identify actual cold starts. Output pairs are p50 and p95. Total time is
+initialization plus handler duration and excludes API Gateway and transit.
+
+The initial comparison with Bun 1.5.0 on the slim webhook measured 20 cold
+and 40 warm calls per variant. Each row uses the same 512 MB allocation.
+
+| Runtime | Cold total p50 / p95 (ms) | Warm total p50 / p95 (ms) | Peak memory p50 (MB) |
+| --- | ---: | ---: | ---: |
+| Node.js 24 | 293.55 / 383.92 | 1.88 / 2.11 | 102 |
+| Bun standalone | 310.41 / 322.41 | 1.14 / 1.28 | 58 |
+| Bun layer | 327.12 / 395.55 | 1.14 / 1.36 | 60 |
+
+Median warm billed time was 2 ms for all three. The small cold sample and
+absence of real message traffic limit what these results say about tail
+latency and costs in production.
 
 ## Related projects
 

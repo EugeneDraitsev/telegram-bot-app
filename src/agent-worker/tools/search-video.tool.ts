@@ -3,11 +3,11 @@
  * Uses grounded web search with a specialized prompt for video search.
  */
 
-import { getErrorMessage } from '@tg-bot/common'
 import { WEB_SEARCH_TOTAL_TIMEOUT_MS } from '../agent/models'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
 import { searchWebWithFallback } from './web-search-runner'
+import { getErrorMessage } from '@tg-bot/common'
 
 const URL_REGEX = /https?:\/\/[^\s<>)"\]}]+/i
 

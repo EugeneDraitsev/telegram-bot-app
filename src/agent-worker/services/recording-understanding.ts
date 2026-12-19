@@ -1,13 +1,13 @@
 import { z } from 'zod'
 
+import { RECORDING_ROLE } from '../agent/models'
+import { getToolSafetyIdentifier, trackToolModelCall } from '../tools/context'
+import { transcribeVoice } from './voice-transcription'
 import {
   getAiSdkOpenAiProvider,
   logger,
   type MediaBuffer,
 } from '@tg-bot/common'
-import { RECORDING_ROLE } from '../agent/models'
-import { getToolSafetyIdentifier, trackToolModelCall } from '../tools/context'
-import { transcribeVoice } from './voice-transcription'
 
 const responseSchema = z.object({
   status: z.literal('completed'),

@@ -3,6 +3,8 @@ import {
   type SendMessageCommand,
   SQSClient,
 } from '@aws-sdk/client-sqs'
+import { mock, spyOn, vi } from 'bun:test'
+
 import type { Context, SQSEvent } from 'aws-lambda'
 
 import {
@@ -19,9 +21,9 @@ type SqsSend = SQSClient['send']
 const mockSqsSend = (
   implementation: (this: SQSClient, command: SendMessageCommand) => unknown,
 ) =>
-  jest
-    .spyOn(SQSClient.prototype, 'send')
-    .mockImplementation(implementation as unknown as SqsSend)
+  spyOn(SQSClient.prototype, 'send').mockImplementation(
+    implementation as unknown as SqsSend,
+  )
 
 const createSqsEvent = (
   ...records: Array<[string, unknown] | [string, unknown, string]>
@@ -53,8 +55,8 @@ describe('worker queue producers', () => {
 
   afterEach(() => {
     process.env = originalEnv
-    jest.useRealTimers()
-    jest.restoreAllMocks()
+    vi.useRealTimers()
+    mock.restore()
   })
 
   test('enqueues a FIFO job grouped and deduplicated by Telegram message', async () => {
@@ -157,13 +159,13 @@ describe('worker queue producers', () => {
   })
 
   test('times out when SQS SendMessage ACK hangs', async () => {
-    jest.useFakeTimers()
+    vi.useFakeTimers()
     mockSqsSend(() => new Promise(() => undefined))
 
     const result = enqueueActivityWorker({
       message: { message_id: 8, chat: { id: 7 } },
     })
-    jest.advanceTimersByTime(3_000)
+    vi.advanceTimersByTime(3_000)
 
     await expect(result).rejects.toThrow(
       'Timed out enqueuing activity worker after 3000ms',
@@ -175,11 +177,11 @@ describe('handleSqsWorkerEvent', () => {
   const context = { awsRequestId: 'request-1' } as Context
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('keeps direct handler invocation compatible', async () => {
-    const processPayload = jest.fn(async (payload: { value: number }) =>
+    const processPayload = mock(async (payload: { value: number }) =>
       String(payload.value),
     )
 
@@ -189,7 +191,7 @@ describe('handleSqsWorkerEvent', () => {
   })
 
   test('parses and processes an SQS record', async () => {
-    const processPayload = jest.fn(async () => undefined)
+    const processPayload = mock(async () => undefined)
 
     await expect(
       handleSqsWorkerEvent(
@@ -204,7 +206,7 @@ describe('handleSqsWorkerEvent', () => {
 
   test('marks a failed FIFO record and all following records for retry', async () => {
     const send = mockSqsSend(() => Promise.resolve({}))
-    const processPayload = jest.fn(async () => {
+    const processPayload = mock(async () => {
       throw new Error('worker failed')
     })
 
@@ -234,7 +236,7 @@ describe('handleSqsWorkerEvent', () => {
       commands.push(command)
       return Promise.resolve({})
     })
-    const fail = jest.fn(async () => {
+    const fail = mock(async () => {
       throw new Error('worker failed')
     })
 

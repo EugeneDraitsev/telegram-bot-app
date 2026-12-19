@@ -1,8 +1,10 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { runWithToolContext } from '../../tools/context'
 import { generateVoice, VOICE_MODEL } from '../google-tts'
+import * as common from '@tg-bot/common'
 
 const message = { chat: { id: 123 }, message_id: 55 } as Message
 const wav = Buffer.from('RIFF-test-WAVE')
@@ -20,7 +22,7 @@ function speechResponse(status = 'completed', data = wav.toString('base64')) {
   })
 }
 
-const fetchMock = jest.fn(async (_url: unknown, _init?: RequestInit) =>
+const fetchMock = mock(async (_url: unknown, _init?: RequestInit) =>
   speechResponse(),
 )
 
@@ -41,16 +43,16 @@ describe('Gemini speech and voice design', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     fetchMock.mockImplementation(async () => speechResponse())
-    jest
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchMock as typeof fetch)
-    jest.spyOn(common, 'getGoogleApiKey').mockReturnValue('test-key')
-    jest.spyOn(common, 'runFfmpeg').mockResolvedValue(opus)
-    jest.spyOn(common.logger, 'info').mockImplementation(() => {})
-    jest.spyOn(common.logger, 'warn').mockImplementation(() => {})
+    spyOn(globalThis, 'fetch').mockImplementation(
+      fetchMock as unknown as typeof fetch,
+    )
+    spyOn(common, 'getGoogleApiKey').mockReturnValue('test-key')
+    spyOn(common, 'runFfmpeg').mockResolvedValue(opus)
+    spyOn(common.logger, 'info').mockImplementation(() => {})
+    spyOn(common.logger, 'warn').mockImplementation(() => {})
   })
 
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => mock.restore())
 
   test('reads the exact text with delivery metadata and returns encoded Telegram audio', async () => {
     expect(
@@ -141,7 +143,7 @@ describe('Gemini speech and voice design', () => {
       )
       fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
       if (stage === 'encoding')
-        (common.runFfmpeg as jest.Mock).mockRejectedValue(
+        (common.runFfmpeg as ReturnType<typeof mock>).mockRejectedValue(
           new Error('encoding failed'),
         )
       await expect(
@@ -191,7 +193,9 @@ describe('Gemini speech and voice design', () => {
     )
     await expect(run('hello')).rejects.toThrow('byte limit')
     expect(common.runFfmpeg).not.toHaveBeenCalled()
-    ;(common.runFfmpeg as jest.Mock).mockResolvedValue(Buffer.alloc(0))
+    ;(common.runFfmpeg as ReturnType<typeof mock>).mockResolvedValue(
+      Buffer.alloc(0),
+    )
     await expect(run('hello')).rejects.toThrow('empty voice audio')
   })
 
@@ -201,7 +205,7 @@ describe('Gemini speech and voice design', () => {
       speechResponse('completed', longWav.toString('base64')),
     )
     const longOpus = Buffer.alloc(5 * 1024 * 1024)
-    ;(common.runFfmpeg as jest.Mock).mockResolvedValue(longOpus)
+    ;(common.runFfmpeg as ReturnType<typeof mock>).mockResolvedValue(longOpus)
     const text = 'a'.repeat(4096)
     expect(
       await run(text, { style: 'Read very slowly, with long pauses.' }),

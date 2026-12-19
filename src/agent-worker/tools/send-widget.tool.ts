@@ -2,14 +2,14 @@
  * Tool for sending a model-authored HTML widget (Bot API 10.4).
  */
 
+import type { AgentTool } from '../types'
+import { addResponse, requireToolContext } from './context'
 import {
   buildWidgetHtml,
   fitsWidgetLimits,
   WIDGET_MAX_COMPRESSED_BYTES,
   widgetCompressedSize,
 } from '@tg-bot/common'
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
 
 const MAX_CAPTION_LENGTH = 1024
 

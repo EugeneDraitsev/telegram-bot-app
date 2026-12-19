@@ -1,8 +1,8 @@
 import { createRequire as createNodeRequire } from 'node:module'
 import path from 'node:path'
 
-import { isOffline, logger, renderSharpImage } from '@tg-bot/common'
 import type { CurrencyRateSection } from './types'
+import { isOffline, logger, renderSharpImage } from '@tg-bot/common'
 
 const SHARP_RENDERER_PACKAGE_PATH = path.join(
   process.cwd(),
@@ -36,9 +36,8 @@ async function renderCurrencyImageLocally(
     SHARP_RENDERER_PACKAGE_PATH,
   )
   const sharp = requireFromSharpRenderer('sharp') as SharpFactory
-  const { getCurrencyRatesSvg } = (await import(
-    '../../sharp-renderer/currency-rates.component.js'
-  )) as CurrencyRatesComponent
+  const { getCurrencyRatesSvg } =
+    (await import('../../sharp-renderer/currency-rates.component.js')) as CurrencyRatesComponent
 
   return sharp(
     Buffer.from(

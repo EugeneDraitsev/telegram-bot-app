@@ -1,3 +1,5 @@
+import { mock, vi } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
 import {
@@ -8,12 +10,12 @@ import {
 
 describe('telegram rich utils', () => {
   afterEach(() => {
-    jest.useRealTimers()
+    vi.useRealTimers()
   })
 
   test('sends rich messages through native grammy API', async () => {
-    const sendRichMessage = jest.fn().mockResolvedValue({ message_id: 10 })
-    const sendMessage = jest.fn()
+    const sendRichMessage = mock().mockResolvedValue({ message_id: 10 })
+    const sendMessage = mock()
 
     const result = await sendRichMessageWithFallback({
       api: {
@@ -26,7 +28,7 @@ describe('telegram rich utils', () => {
       richOptions: { message_thread_id: 456 },
     })
 
-    expect(result).toEqual({ message_id: 10 })
+    expect(result).toEqual<Partial<Message>>({ message_id: 10 })
     expect(sendRichMessage).toHaveBeenCalledWith(
       123,
       { markdown: '# Stats' },
@@ -37,8 +39,8 @@ describe('telegram rich utils', () => {
   })
 
   test('falls back to sendMessage when rich messages fail', async () => {
-    const sendRichMessage = jest.fn().mockRejectedValue(new Error('bad rich'))
-    const sendMessage = jest.fn().mockResolvedValue({ message_id: 11 })
+    const sendRichMessage = mock().mockRejectedValue(new Error('bad rich'))
+    const sendMessage = mock().mockResolvedValue({ message_id: 11 })
 
     const result = await sendRichMessageWithFallback({
       api: {
@@ -51,14 +53,14 @@ describe('telegram rich utils', () => {
       fallbackOptions: { message_thread_id: 456 },
     })
 
-    expect(result).toEqual({ message_id: 11 })
+    expect(result).toEqual<Partial<Message>>({ message_id: 11 })
     expect(sendMessage).toHaveBeenCalledWith(123, 'Stats', {
       message_thread_id: 456,
     })
   })
 
   test('sends thinking draft only for private chats', async () => {
-    const sendRichMessageDraft = jest.fn().mockResolvedValue(true)
+    const sendRichMessageDraft = mock().mockResolvedValue(true)
     const privateMessage = {
       message_id: 77,
       chat: { id: 123, type: 'private' },
@@ -97,7 +99,7 @@ describe('telegram rich utils', () => {
   })
 
   test('refreshes thinking draft until stopped', async () => {
-    const sendRichMessageDraft = jest.fn().mockResolvedValue(true)
+    const sendRichMessageDraft = mock().mockResolvedValue(true)
     const message = {
       message_id: 77,
       chat: { id: 123, type: 'private' },

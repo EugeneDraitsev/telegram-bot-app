@@ -146,7 +146,6 @@ export function startThinkingRichDraftIndicator(params: {
   }
 
   let stopped = false
-  let interval: ReturnType<typeof setInterval> | undefined
   let inFlight = false
 
   const stop = () => {
@@ -155,9 +154,7 @@ export function startThinkingRichDraftIndicator(params: {
     }
 
     stopped = true
-    if (interval) {
-      clearInterval(interval)
-    }
+    clearInterval(interval)
   }
 
   const refresh = async () => {
@@ -177,7 +174,7 @@ export function startThinkingRichDraftIndicator(params: {
     }
   }
 
-  interval = setInterval(() => {
+  const interval = setInterval(() => {
     void refresh()
   }, intervalMs)
   interval.unref?.()

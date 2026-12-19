@@ -1,4 +1,3 @@
-import { getErrorMessage, type MediaBuffer } from '@tg-bot/common'
 import {
   generateOmniVideo,
   MAX_OMNI_VIDEO_SECONDS,
@@ -18,6 +17,7 @@ import {
 } from './context'
 import { getMediaIdsParameter, selectMediaForTool } from './media-selection'
 import { getMediaCaption } from './media-text'
+import { getErrorMessage, type MediaBuffer } from '@tg-bot/common'
 
 const DEFAULT_DURATION_SECONDS = 8
 // Used only when the model gave no note in the user's own language.

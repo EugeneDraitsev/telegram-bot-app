@@ -1,11 +1,13 @@
 import * as ai from 'ai'
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
 import * as common from '@tg-bot/common'
 
-const mockGenerateText = jest.fn()
-const mockCodeExecution = jest.fn(() => ({ type: 'provider' }))
-const mockCodeInterpreter = jest.fn(() => ({ type: 'provider' }))
+const mockGenerateText = mock()
+const mockCodeExecution = mock(() => ({ type: 'provider' }))
+const mockCodeInterpreter = mock(() => ({ type: 'provider' }))
 
 import { codeExecutionTool } from '../code-execution.tool'
 import { runWithToolContext } from '../context'
@@ -27,26 +29,24 @@ describe('codeExecutionTool', () => {
     mockCodeExecution.mockClear()
     mockCodeInterpreter.mockClear()
     // Scoped spies avoid leaking fake provider options into other Bun tests.
-    jest.spyOn(ai, 'generateText').mockImplementation(mockGenerateText)
-    jest
-      .spyOn(common, 'getAiSdkLanguageModel')
-      .mockImplementation(
-        (config) =>
-          common.formatAiModelConfig(config) as unknown as ReturnType<
-            typeof common.getAiSdkLanguageModel
-          >,
-      )
-    jest.spyOn(common, 'getAiSdkGoogleTools').mockReturnValue({
+    spyOn(ai, 'generateText').mockImplementation(mockGenerateText)
+    spyOn(common, 'getAiSdkLanguageModel').mockImplementation(
+      (config) =>
+        common.formatAiModelConfig(config) as unknown as ReturnType<
+          typeof common.getAiSdkLanguageModel
+        >,
+    )
+    spyOn(common, 'getAiSdkGoogleTools').mockReturnValue({
       codeExecution: mockCodeExecution,
     } as unknown as ReturnType<typeof common.getAiSdkGoogleTools>)
-    jest.spyOn(common, 'getAiSdkOpenAiTools').mockReturnValue({
+    spyOn(common, 'getAiSdkOpenAiTools').mockReturnValue({
       codeInterpreter: mockCodeInterpreter,
     } as unknown as ReturnType<typeof common.getAiSdkOpenAiTools>)
-    jest.spyOn(common, 'timedCall').mockImplementation((_options, fn) => fn())
+    spyOn(common, 'timedCall').mockImplementation((_options, fn) => fn())
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('budgets the tool for both model attempts', () => {

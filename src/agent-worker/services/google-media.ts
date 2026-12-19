@@ -1,4 +1,8 @@
 import {
+  extractLyriaInteractionOutput,
+  extractOmniInteractionVideo,
+} from './google-interactions.adapter'
+import {
   extractTelegramVideoFrames,
   getErrorMessage,
   getGoogleApiKey,
@@ -8,10 +12,6 @@ import {
   trimTelegramVideo,
   VIDEO_TRIM_TIMEOUT_MS,
 } from '@tg-bot/common'
-import {
-  extractLyriaInteractionOutput,
-  extractOmniInteractionVideo,
-} from './google-interactions.adapter'
 
 const OMNI_REQUEST_TIMEOUT_MS = 160_000
 const LYRIA_REQUEST_TIMEOUT_MS = 300_000

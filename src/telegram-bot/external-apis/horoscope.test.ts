@@ -1,3 +1,5 @@
+import { mock } from 'bun:test'
+
 import { getHoroscope } from './horoscope'
 
 describe('getHoroscope', () => {
@@ -8,13 +10,13 @@ describe('getHoroscope', () => {
   })
 
   test('escapes external content for Telegram HTML replies', async () => {
-    globalThis.fetch = jest.fn().mockResolvedValue({
+    globalThis.fetch = mock().mockResolvedValue({
       json: async () => ({
         content: {
           text: [{ content: '<p>Good & <em>bright</em> "day"</p>' }],
         },
       }),
-    }) as typeof fetch
+    }) as unknown as typeof fetch
 
     const response = await getHoroscope('овен')
 

@@ -1,55 +1,20 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Bot, Context, NextFunction } from 'grammy/web'
 
+import { AGENT_COMMANDS } from '../agent'
+import { REPLY_COMMANDS } from '../reply-command-names'
+import { commandRegistry, setupIngressDispatch } from '../setup-commands'
+import { setupReplyCommands } from '../setup-reply-commands'
 import * as common from '@tg-bot/common'
-import { setupAllCommands } from '../setup-commands'
-
-const setupCurrencyCommandsMock = jest.fn((..._args: unknown[]) => undefined)
-const setupExternalApisCommandsMock = jest.fn(
-  (..._args: unknown[]) => undefined,
-)
-const setupGoogleCommandsMock = jest.fn((bot: unknown, ..._args: unknown[]) => {
-  ;(
-    bot as {
-      command: (command: string | string[], ...middleware: unknown[]) => Bot
-    }
-  ).command('g', jest.fn())
-})
-const setupTextCommandsMock = jest.fn((..._args: unknown[]) => undefined)
-const setupUsersCommandsMock = jest.fn((..._args: unknown[]) => undefined)
-
-jest.mock('../currency', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => setupCurrencyCommandsMock(...args),
-}))
-
-jest.mock('../external-apis', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => setupExternalApisCommandsMock(...args),
-}))
-
-jest.mock('../google', () => ({
-  __esModule: true,
-  default: (bot: unknown, ...args: unknown[]) =>
-    setupGoogleCommandsMock(bot, ...args),
-}))
-
-jest.mock('../text', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => setupTextCommandsMock(...args),
-}))
-
-jest.mock('../users', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => setupUsersCommandsMock(...args),
-}))
 
 type BotHandler = (ctx: Context, next: NextFunction) => Promise<void>
 
 function createBotStub() {
   const handlers = new Map<string, BotHandler[]>()
   const bot = {
-    command: jest.fn((_command: string | string[], _handler: unknown) => bot),
-    on: jest.fn((events: string | string[], handler: unknown) => {
+    command: mock((_command: string | string[], _handler: unknown) => bot),
+    on: mock((events: string | string[], handler: unknown) => {
       for (const event of [events].flat()) {
         handlers.set(event, [
           ...(handlers.get(event) ?? []),
@@ -91,17 +56,32 @@ function createBotStub() {
   }
 }
 
-describe('setupAllCommands', () => {
+test('only the reply worker registers handlers and its commands match ingress', () => {
+  const { bot } = createBotStub()
+  setupIngressDispatch(bot)
+  expect(bot.command).not.toHaveBeenCalled()
+
+  const registered: string[] = []
+  setupReplyCommands({
+    command: (name: string) => registered.push(name),
+  } as unknown as Bot)
+  expect(registered.sort()).toEqual([...REPLY_COMMANDS].sort())
+  expect(new Set([...registered, ...AGENT_COMMANDS]).size).toBe(
+    registered.length + AGENT_COMMANDS.length,
+  )
+})
+
+describe('setupIngressDispatch', () => {
   beforeEach(() => {
-    jest.restoreAllMocks()
-    jest.clearAllMocks()
-    jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
+    mock.restore()
+    mock.clearAllMocks()
+    spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
   })
 
   test('message middleware calls next for non-command messages', async () => {
     const { bot, getHandler } = createBotStub()
 
-    const commandRegistry = setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     expect(messageHandler).toBeDefined()
@@ -113,7 +93,7 @@ describe('setupAllCommands', () => {
 
     const message = { text: 'hello' }
     const ctx = { message } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -121,14 +101,12 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware defers agent commands to agent worker', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    const commandRegistry = setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     expect(messageHandler).toBeDefined()
@@ -140,7 +118,7 @@ describe('setupAllCommands', () => {
       entities: [{ type: 'bot_command', offset: 0, length: 2 }],
     }
     const ctx = { message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -155,14 +133,12 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware defers newline agent commands to agent worker', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -171,7 +147,7 @@ describe('setupAllCommands', () => {
       entities: [{ type: 'bot_command', offset: 0, length: 2 }],
     }
     const ctx = { message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -186,15 +162,13 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware sends legacy AI image commands to agent worker', async () => {
-    const agentSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
-    const replySpy = jest.spyOn(common, 'enqueueReplyWorker')
+    const agentSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
+    const replySpy = spyOn(common, 'enqueueReplyWorker')
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -203,7 +177,7 @@ describe('setupAllCommands', () => {
       entities: [{ type: 'bot_command', offset: 0, length: 3 }],
     }
     const ctx = { message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -219,14 +193,12 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware defers non-agent commands to reply worker', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueReplyWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueReplyWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    const commandRegistry = setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     expect(messageHandler).toBeDefined()
@@ -239,7 +211,7 @@ describe('setupAllCommands', () => {
     }
     const update = { update_id: 777, message }
     const ctx = { update, message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -249,10 +221,10 @@ describe('setupAllCommands', () => {
 
   test('registered command dispatch failures propagate to ingress', async () => {
     const error = new Error('reply worker enqueue failed')
-    jest.spyOn(common, 'enqueueReplyWorker').mockRejectedValue(error)
+    spyOn(common, 'enqueueReplyWorker').mockRejectedValue(error)
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const message = {
       text: '/g cats',
@@ -268,20 +240,18 @@ describe('setupAllCommands', () => {
     await expect(
       getHandler('message')?.(
         ctx,
-        jest.fn().mockResolvedValue(undefined) as NextFunction,
+        mock().mockResolvedValue(undefined) as NextFunction,
       ),
     ).rejects.toBe(error)
   })
 
   test('message middleware normalizes uppercase commands for reply worker', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueReplyWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueReplyWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -291,7 +261,7 @@ describe('setupAllCommands', () => {
     }
     const update = { update_id: 778, message }
     const ctx = { update, message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -304,14 +274,12 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware forwards caption commands as text commands', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueReplyWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueReplyWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -322,7 +290,7 @@ describe('setupAllCommands', () => {
     }
     const update = { update_id: 779, message }
     const ctx = { update, message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -338,19 +306,15 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware ignores commands addressed to another bot', async () => {
-    const agentSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
-    const replySpy = jest
-      .spyOn(common, 'enqueueReplyWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
-      )
+    const agentSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
+    const replySpy = spyOn(common, 'enqueueReplyWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueReplyWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -363,7 +327,7 @@ describe('setupAllCommands', () => {
       message,
       chat: { id: 123 },
     } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -373,14 +337,12 @@ describe('setupAllCommands', () => {
   })
 
   test('message middleware lets unregistered slash commands reach agent worker', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -393,7 +355,7 @@ describe('setupAllCommands', () => {
       message,
       chat: { id: 123 },
     } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 
@@ -402,20 +364,18 @@ describe('setupAllCommands', () => {
   })
 
   test('routes channel video posts through normal gating or a stripped agent command', async () => {
-    const enqueue = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const enqueue = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
     const chat = { id: -100, type: 'channel' }
     const video = { file_id: 'clip' }
     const post = { chat, video, caption: 'бот, что тут?' }
     const dispatch = (channelPost: unknown) =>
       getHandler('channel_post')?.(
         { chat, channelPost, me: { username: 'OurBot' } } as unknown as Context,
-        jest.fn().mockResolvedValue(undefined) as NextFunction,
+        mock().mockResolvedValue(undefined) as NextFunction,
       )
     await dispatch(post)
     expect(enqueue).toHaveBeenCalledWith({ message: post })
@@ -440,20 +400,18 @@ describe('setupAllCommands', () => {
       caption: '/q@OtherBot test',
       caption_entities: [{ type: 'bot_command', offset: 0, length: 11 }],
     })
-    jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(false)
+    spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(false)
     await dispatch(post)
     expect(enqueue).toHaveBeenCalledTimes(2)
   })
 
   test('message middleware skips captionless album siblings', async () => {
-    const invokeSpy = jest
-      .spyOn(common, 'enqueueAgentWorker')
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
-      )
+    const invokeSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
+    )
     const { bot, getHandler } = createBotStub()
 
-    setupAllCommands(bot, true)
+    setupIngressDispatch(bot)
 
     const messageHandler = getHandler('message')
     const message = {
@@ -462,7 +420,7 @@ describe('setupAllCommands', () => {
       photo: [{ file_id: 'photo-2', width: 100 }],
     }
     const ctx = { message, chat: { id: 123 } } as unknown as Context
-    const next = jest.fn().mockResolvedValue(undefined)
+    const next = mock().mockResolvedValue(undefined)
 
     await messageHandler?.(ctx, next as NextFunction)
 

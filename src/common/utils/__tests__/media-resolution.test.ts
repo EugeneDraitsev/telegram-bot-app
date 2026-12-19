@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
 import {
@@ -28,7 +30,7 @@ describe('media resolution from a raw Telegram message', () => {
       process.env.TOKEN = originalToken
     }
     globalThis.fetch = originalFetch
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   const photoMessage = {
@@ -42,10 +44,10 @@ describe('media resolution from a raw Telegram message', () => {
   } as unknown as Message
 
   test('resolves the largest photo into a downloaded buffer', async () => {
-    const getFile = jest.fn().mockResolvedValue({ file_path: 'photos/big.jpg' })
-    globalThis.fetch = jest
-      .fn()
-      .mockResolvedValue(new Response('image-bytes')) as unknown as typeof fetch
+    const getFile = mock().mockResolvedValue({ file_path: 'photos/big.jpg' })
+    globalThis.fetch = mock().mockResolvedValue(
+      new Response('image-bytes'),
+    ) as unknown as typeof fetch
 
     const refs = getCommandMediaRefs(photoMessage)
     expect(refs).toEqual([
@@ -99,7 +101,7 @@ describe('media resolution from a raw Telegram message', () => {
 
   test('skips downloads instead of throwing when TOKEN is missing', async () => {
     delete process.env.TOKEN
-    const getFile = jest.fn()
+    const getFile = mock()
 
     const buffers = await resolveMediaBuffers(
       getCommandMediaRefs(photoMessage),
@@ -111,11 +113,11 @@ describe('media resolution from a raw Telegram message', () => {
   })
 
   test('rejects oversized Telegram metadata without downloading the file', async () => {
-    const getFile = jest.fn().mockResolvedValue({
+    const getFile = mock().mockResolvedValue({
       file_path: 'large.jpg',
       file_size: 20 * 1024 * 1024,
     })
-    globalThis.fetch = jest.fn() as unknown as typeof fetch
+    globalThis.fetch = mock() as unknown as typeof fetch
     expect(
       await resolveMediaBuffers(getCommandMediaRefs(photoMessage), { getFile }),
     ).toEqual([])
@@ -123,14 +125,14 @@ describe('media resolution from a raw Telegram message', () => {
   })
 
   test('cancels oversized responses before reading the body', async () => {
-    const cancel = jest.fn()
+    const cancel = mock()
     const response = new Response(new ReadableStream({ cancel }), {
       headers: { 'content-length': String(20 * 1024 * 1024) },
     })
-    globalThis.fetch = jest
-      .fn()
-      .mockResolvedValue(response) as unknown as typeof fetch
-    const getFile = jest.fn().mockResolvedValue({ file_path: 'large.jpg' })
+    globalThis.fetch = mock().mockResolvedValue(
+      response,
+    ) as unknown as typeof fetch
+    const getFile = mock().mockResolvedValue({ file_path: 'large.jpg' })
     expect(
       await resolveMediaBuffers(getCommandMediaRefs(photoMessage), { getFile }),
     ).toEqual([])
@@ -138,7 +140,7 @@ describe('media resolution from a raw Telegram message', () => {
   })
 
   test('stops a chunked body at the byte limit even with a false content length', async () => {
-    const cancel = jest.fn()
+    const cancel = mock()
     const chunk = new Uint8Array(1024 * 1024)
     let chunks = 0
     const response = new Response(
@@ -154,10 +156,10 @@ describe('media resolution from a raw Telegram message', () => {
       ),
       { headers: { 'content-length': '1' } },
     )
-    globalThis.fetch = jest
-      .fn()
-      .mockResolvedValue(response) as unknown as typeof fetch
-    const getFile = jest.fn().mockResolvedValue({ file_path: 'large.jpg' })
+    globalThis.fetch = mock().mockResolvedValue(
+      response,
+    ) as unknown as typeof fetch
+    const getFile = mock().mockResolvedValue({ file_path: 'large.jpg' })
     expect(
       await resolveMediaBuffers(getCommandMediaRefs(photoMessage), { getFile }),
     ).toEqual([])
@@ -167,10 +169,10 @@ describe('media resolution from a raw Telegram message', () => {
 
   test('aborts stalled Telegram metadata using the download deadline', async () => {
     const controller = new AbortController()
-    const timeout = jest
-      .spyOn(AbortSignal, 'timeout')
-      .mockReturnValue(controller.signal)
-    const getFile = jest.fn(
+    const timeout = spyOn(AbortSignal, 'timeout').mockReturnValue(
+      controller.signal,
+    )
+    const getFile = mock(
       (_fileId: string, signal?: Parameters<MediaResolverApi['getFile']>[1]) =>
         new Promise<never>((_resolve, reject) => {
           signal?.addEventListener(
@@ -182,7 +184,7 @@ describe('media resolution from a raw Telegram message', () => {
           )
         }),
     )
-    globalThis.fetch = jest.fn() as unknown as typeof fetch
+    globalThis.fetch = mock() as unknown as typeof fetch
     const result = resolveMediaBuffers(getCommandMediaRefs(photoMessage), {
       getFile,
     })
@@ -194,9 +196,9 @@ describe('media resolution from a raw Telegram message', () => {
 
   test('uses the same deadline for a stalled response body', async () => {
     const controller = new AbortController()
-    jest.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
-    const getFile = jest.fn().mockResolvedValue({ file_path: 'slow.jpg' })
-    globalThis.fetch = jest.fn(async (_url: unknown, options?: RequestInit) => {
+    spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
+    const getFile = mock().mockResolvedValue({ file_path: 'slow.jpg' })
+    globalThis.fetch = mock(async (_url: unknown, options?: RequestInit) => {
       expect(options?.signal).toBe(controller.signal)
       return new Response(
         new ReadableStream({
@@ -221,13 +223,13 @@ describe('media resolution from a raw Telegram message', () => {
   test('keeps at most three downloads active and preserves media order', async () => {
     let active = 0
     let maxActive = 0
-    const getFile = jest.fn(async (id: string) => {
+    const getFile = mock(async (id: string) => {
       active++
       maxActive = Math.max(maxActive, active)
       await new Promise((resolve) => setTimeout(resolve, 1))
       return { file_path: id, file_id: id, file_unique_id: id }
     })
-    globalThis.fetch = jest.fn(async () => {
+    globalThis.fetch = mock(async () => {
       active--
       return new Response('image')
     }) as unknown as typeof fetch

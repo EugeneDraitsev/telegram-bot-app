@@ -6,18 +6,18 @@
 import { generateText, type ToolSet } from 'ai'
 
 import {
-  getAiSdkGoogleTools,
-  getAiSdkLanguageModel,
-  getAiSdkOpenAiTools,
-  getErrorMessage,
-} from '@tg-bot/common'
-import {
   CODE_EXECUTION_ROLE,
   getModelProviderOptions,
   type ModelChoice,
 } from '../agent/models'
 import type { AgentTool } from '../types'
 import { requireToolContext, trackToolModelCall } from './context'
+import {
+  getAiSdkGoogleTools,
+  getAiSdkLanguageModel,
+  getAiSdkOpenAiTools,
+  getErrorMessage,
+} from '@tg-bot/common'
 
 // The tool budget has to cover both attempts, otherwise the generic per-tool
 // timeout expires together with the primary attempt and the fallback never runs.

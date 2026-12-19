@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+
 import type { Message } from 'grammy/types'
 
+import type { AgentResponse } from '../types'
 import {
   type ChatAdminApi,
   getMessageSafetyIdentifier,
@@ -11,7 +13,6 @@ import {
   type MetricStatus,
   timedCall,
 } from '@tg-bot/common'
-import type { AgentResponse } from '../types'
 
 export const MAX_MODEL_INSPECTION_MEDIA = 4
 

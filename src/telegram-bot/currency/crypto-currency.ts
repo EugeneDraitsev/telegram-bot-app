@@ -1,5 +1,5 @@
-import { logger, round } from '@tg-bot/common'
 import type { CurrencyRateSection } from './types'
+import { logger, round } from '@tg-bot/common'
 
 export interface OkxResponse {
   code: string

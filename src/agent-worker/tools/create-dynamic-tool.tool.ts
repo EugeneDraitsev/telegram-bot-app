@@ -2,13 +2,6 @@
  * Tool for creating/updating dynamic tools in Redis.
  */
 
-import {
-  getDynamicToolsRawByScope,
-  getErrorMessage,
-  isMessageAuthorChatAdmin,
-  logger,
-  saveDynamicToolsRaw,
-} from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { requireToolContext } from './context'
 import {
@@ -16,6 +9,13 @@ import {
   dynamicToolDefinitionSchema,
   normalizeDynamicToolInput,
 } from './dynamic-tools'
+import {
+  getDynamicToolsRawByScope,
+  getErrorMessage,
+  isMessageAuthorChatAdmin,
+  logger,
+  saveDynamicToolsRaw,
+} from '@tg-bot/common'
 
 const RESERVED_TOOL_NAMES = new Set<string>([
   'get_datetime',

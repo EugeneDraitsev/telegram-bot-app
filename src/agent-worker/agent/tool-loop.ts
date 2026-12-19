@@ -1,7 +1,5 @@
 import type { ModelMessage, ToolSet } from 'ai'
 
-import type { MetricStatus } from '@tg-bot/common'
-import { cleanModelMessage, logger, recordMetric } from '@tg-bot/common'
 import {
   getCollectedResponses,
   getToolMetricAttribution,
@@ -14,6 +12,8 @@ import { MAX_SERIAL_TOOL_CALLS_PER_ROUND, TOOL_CALL_TIMEOUT_MS } from './config'
 import { generateModelWithRetry, type ModelCallResult } from './model-call'
 import type { ChatRole, ModelChoice } from './models'
 import { extractErrorInfo, withTimeout } from './utils'
+import type { MetricStatus } from '@tg-bot/common'
+import { cleanModelMessage, logger, recordMetric } from '@tg-bot/common'
 
 const TOOL_RESULT_FALLBACK_MAX_CHARS = 3_500
 
@@ -46,8 +46,7 @@ class ToolCallTimeoutError extends Error {
 
 export function getExecutableFunctionCalls(
   toolCalls:
-    | Array<{ toolCallId: string; toolName: string; input: unknown }>
-    | undefined,
+    Array<{ toolCallId: string; toolName: string; input: unknown }> | undefined,
 ): ExecutableFunctionCall[] {
   return (toolCalls ?? [])
     .filter(

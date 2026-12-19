@@ -1,3 +1,5 @@
+import { mock, spyOn } from 'bun:test'
+
 import { searchImage } from '../image-search.utils'
 
 const image = {
@@ -13,16 +15,14 @@ describe('searchImage', () => {
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
     process.env.BRAVE_API_KEY = originalApiKey
   })
 
   test('returns the original image and its Brave thumbnail', async () => {
-    const fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(
-        Response.json({ results: [image, { properties: {} }] }),
-      )
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ results: [image, { properties: {} }] }),
+    )
 
     await expect(searchImage('кот в шапке')).resolves.toEqual({
       url: 'https://example.com/cat.jpg',
@@ -37,8 +37,7 @@ describe('searchImage', () => {
   })
 
   test('waits for the next rate limit slot before retrying', async () => {
-    const fetchSpy = jest
-      .spyOn(globalThis, 'fetch')
+    const fetchSpy = spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(null, { status: 429 }))
       .mockResolvedValueOnce(Response.json({ results: [image] }))
 
@@ -49,7 +48,7 @@ describe('searchImage', () => {
   })
 
   test('reports an empty result set', async () => {
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}))
+    spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}))
 
     await expect(searchImage('nothing')).rejects.toThrow(
       'No images found for: nothing',

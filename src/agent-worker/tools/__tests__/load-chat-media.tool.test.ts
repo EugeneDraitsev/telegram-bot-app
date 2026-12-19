@@ -1,7 +1,7 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import type { MediaBuffer } from '@tg-bot/common'
-import * as common from '@tg-bot/common'
 import {
   requireToolContext,
   runWithToolContext,
@@ -9,9 +9,11 @@ import {
   takePendingModelInspectionMedia,
 } from '../context'
 import { loadChatMediaTool } from '../load-chat-media.tool'
+import type { MediaBuffer } from '@tg-bot/common'
+import * as common from '@tg-bot/common'
 
-const getRawHistoryMock = jest.spyOn(common, 'getRawHistory')
-const resolveMediaBuffersMock = jest.spyOn(common, 'resolveMediaBuffers')
+const getRawHistoryMock = spyOn(common, 'getRawHistory')
+const resolveMediaBuffersMock = spyOn(common, 'resolveMediaBuffers')
 
 const currentMessage = {
   message_id: 999,
@@ -58,7 +60,7 @@ describe('loadChatMediaTool', () => {
       mediaType: 'image',
       fileId: 'image-file',
     }
-    const rawGetFile = jest.fn().mockResolvedValue({
+    const rawGetFile = mock().mockResolvedValue({
       file_id: 'photo-file',
       file_unique_id: 'photo-unique',
       file_path: 'photo-file.jpg',
@@ -112,7 +114,7 @@ describe('loadChatMediaTool', () => {
         setToolHistoryMessages([historyPhoto])
         return loadChatMediaTool.execute({ messageId: 123 })
       },
-      { getFile: jest.fn() } as never,
+      { getFile: mock() } as never,
     )
 
     expect(getRawHistoryMock).not.toHaveBeenCalled()
@@ -126,7 +128,7 @@ describe('loadChatMediaTool', () => {
         currentMessage,
         [],
         () => loadChatMediaTool.execute({ messageId: 124 }),
-        { getFile: jest.fn() } as never,
+        { getFile: mock() } as never,
       ),
     ).rejects.toThrow(
       'message_id 124 is not available in retained chat history',
@@ -149,7 +151,7 @@ describe('loadChatMediaTool', () => {
         currentMessage,
         [],
         () => loadChatMediaTool.execute({ messageId: 123 }),
-        { getFile: jest.fn() } as never,
+        { getFile: mock() } as never,
       ),
     ).rejects.toThrow('message_id 123 contains no supported images or videos')
 
@@ -164,7 +166,7 @@ describe('loadChatMediaTool', () => {
         currentMessage,
         [],
         () => loadChatMediaTool.execute({ messageId: 123 }),
-        { getFile: jest.fn() } as never,
+        { getFile: mock() } as never,
       ),
     ).rejects.toThrow('media from message_id 123 could not be loaded')
   })
@@ -206,7 +208,7 @@ describe('loadChatMediaTool', () => {
         ])
         expect(takePendingModelInspectionMedia()).toEqual([])
       },
-      { getFile: jest.fn() } as never,
+      { getFile: mock() } as never,
     )
   })
 
@@ -251,7 +253,7 @@ describe('loadChatMediaTool', () => {
           takePendingModelInspectionMedia().map(({ mediaId }) => mediaId),
         ).toEqual([1, 2, 3, 4])
       },
-      { getFile: jest.fn() } as never,
+      { getFile: mock() } as never,
     )
 
     expect(results[3]).toContain('model_inspection=available')
@@ -266,7 +268,7 @@ describe('loadChatMediaTool', () => {
         currentMessage,
         [],
         () => loadChatMediaTool.execute({ messageId: 'last' }),
-        { getFile: jest.fn() } as never,
+        { getFile: mock() } as never,
       ),
     ).rejects.toThrow('messageId must be a positive Telegram message_id')
   })

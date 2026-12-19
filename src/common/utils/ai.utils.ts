@@ -139,8 +139,7 @@ export function cleanModelMessage(message: string) {
     .replace(/\\n/g, '\n')
     .replace(/\\r/g, '\n')
     .replace(/\\t/g, ' ')
-    // biome-ignore lint/complexity/noUselessEscapeInRegex: <>
-    .replace(/\\\"/g, '"')
+    .replace(/\\"/g, '"')
 
   // Strip only known HTML tags while preserving useful angle-bracket content
   cleanedMessage = stripKnownHtmlTags(cleanedMessage)

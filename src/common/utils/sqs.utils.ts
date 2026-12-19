@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto'
 import {
   ChangeMessageVisibilityCommand,
   SendMessageCommand,
   type SendMessageCommandOutput,
   SQSClient,
 } from '@aws-sdk/client-sqs'
+import { randomUUID } from 'node:crypto'
+
 import type { SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 
 import { logger } from '../logger'

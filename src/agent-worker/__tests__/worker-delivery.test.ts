@@ -1,13 +1,15 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Context, SQSEvent } from 'aws-lambda'
 
+import * as agent from '../agent'
 import * as common from '@tg-bot/common'
 import * as redisClient from '@tg-bot/common/upstash/client'
-import * as agent from '../agent'
 
 let worker: typeof import('../index').default
 // Redis behind the shared lease: SET acquires or completes, GETDEL releases.
-const set = jest.fn()
-const getdel = jest.fn()
+const set = mock()
+const getdel = mock()
 const completed = () => set.mock.calls.some((call) => call[1] === 'completed')
 const context = {
   awsRequestId: 'request-1',
@@ -25,7 +27,7 @@ const event = {
 } as SQSEvent
 
 beforeAll(async () => {
-  const createBot = jest.spyOn(common, 'createBot').mockReturnValue({
+  const createBot = spyOn(common, 'createBot').mockReturnValue({
     api: {},
     isInited: () => true,
     botInfo: { id: 99, username: 'test_bot' },
@@ -42,24 +44,24 @@ beforeEach(() => {
       value === 'completed' ? 'request-1' : 'OK',
     )
   getdel.mockReset().mockResolvedValue('request-1')
-  jest.spyOn(redisClient, 'getRedisClient').mockReturnValue({
+  spyOn(redisClient, 'getRedisClient').mockReturnValue({
     set,
     getdel,
   } as unknown as ReturnType<typeof redisClient.getRedisClient>)
-  jest.spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
-  jest.spyOn(common, 'getMediaGroupMessages').mockResolvedValue([])
-  jest.spyOn(common, 'getMultimodalMediaData').mockResolvedValue({
+  spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(true)
+  spyOn(common, 'getMediaGroupMessages').mockResolvedValue([])
+  spyOn(common, 'getMultimodalMediaData').mockResolvedValue({
     mediaRefs: [],
     mediaBuffers: [],
   })
 })
 
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => mock.restore())
 
 test('retries an undelivered loop failure and releases the lease without completing it', async () => {
-  jest
-    .spyOn(agent, 'runAgenticLoop')
-    .mockRejectedValue(new Error('no response delivered'))
+  spyOn(agent, 'runAgenticLoop').mockRejectedValue(
+    new Error('no response delivered'),
+  )
   expect(await worker(event, context)).toEqual({
     batchItemFailures: [{ itemIdentifier: 'sqs-1' }],
   })
@@ -69,7 +71,7 @@ test('retries an undelivered loop failure and releases the lease without complet
 
 test('keeps the queue timeout when the lease could not be released', async () => {
   const error = new Error('no response delivered')
-  jest.spyOn(agent, 'runAgenticLoop').mockRejectedValue(error)
+  spyOn(agent, 'runAgenticLoop').mockRejectedValue(error)
   getdel.mockRejectedValue(new Error('redis down'))
   const payload = JSON.parse(event.Records[0]?.body ?? '{}')
 
@@ -81,7 +83,7 @@ test('keeps the queue timeout when the lease could not be released', async () =>
 
 test('keeps the queue timeout when acquiring the lease failed', async () => {
   const error = new Error('connection reset')
-  const run = jest.spyOn(agent, 'runAgenticLoop')
+  const run = spyOn(agent, 'runAgenticLoop')
   set.mockRejectedValue(error)
   const payload = JSON.parse(event.Records[0]?.body ?? '{}')
 
@@ -93,7 +95,7 @@ test('keeps the queue timeout when acquiring the lease failed', async () => {
 })
 
 test('completes skipped or handled work without downloading media', async () => {
-  jest.spyOn(agent, 'runAgenticLoop').mockResolvedValue(undefined)
+  spyOn(agent, 'runAgenticLoop').mockResolvedValue(undefined)
   expect(await worker(event, context)).toEqual({ batchItemFailures: [] })
   expect(common.getMediaGroupMessages).not.toHaveBeenCalled()
   expect(common.getMultimodalMediaData).not.toHaveBeenCalled()
@@ -102,21 +104,21 @@ test('completes skipped or handled work without downloading media', async () => 
 })
 
 test('loads album media only when requested by the engaged loop', async () => {
-  jest
-    .spyOn(agent, 'runAgenticLoop')
-    .mockImplementation(async (_message, _api, media, _botInfo, options) => {
+  spyOn(agent, 'runAgenticLoop').mockImplementation(
+    async (_message, _api, media, _botInfo, options) => {
       expect(media).toBeUndefined()
       expect(options?.invocationDeadline).toBeGreaterThan(Date.now() + 770_000)
       expect(common.getMediaGroupMessages).not.toHaveBeenCalled()
       await options?.loadMedia?.()
-    })
+    },
+  )
   expect(await worker(event, context)).toEqual({ batchItemFailures: [] })
   expect(common.getMediaGroupMessages).toHaveBeenCalledTimes(1)
   expect(common.getMultimodalMediaData).toHaveBeenCalledTimes(1)
 })
 
 test('passes original stripped media-command text to the loop for safety classification', async () => {
-  const run = jest.spyOn(agent, 'runAgenticLoop').mockResolvedValue(undefined)
+  const run = spyOn(agent, 'runAgenticLoop').mockResolvedValue(undefined)
   const commandEvent = {
     Records: [
       {

@@ -1,29 +1,16 @@
-import * as common from '@tg-bot/common'
+import { mock, spyOn } from 'bun:test'
+
 import type { TelegramApi } from '../../types'
+import * as common from '@tg-bot/common'
 
-type TestTelegramApi = TelegramApi & {
-  sendMessage: jest.Mock
-  sendPhoto: jest.Mock
-  sendAudio: jest.Mock
-  sendDocument: jest.Mock
-  sendVoice: jest.Mock
-  sendVideo: jest.Mock
-  sendAnimation: jest.Mock
-  sendSticker: jest.Mock
-  sendDice: jest.Mock
-  sendChatAction: jest.Mock
-  sendRichMessage: jest.Mock
-  sendRichMessageDraft: jest.Mock
-}
-
-const mockSendRichMessageWithFallback = jest.spyOn(
+const mockSendRichMessageWithFallback = spyOn(
   common,
   'sendRichMessageWithFallback',
 )
 const mockLogger = {
-  info: jest.spyOn(common.logger, 'info').mockImplementation(() => {}),
-  warn: jest.spyOn(common.logger, 'warn').mockImplementation(() => {}),
-  error: jest.spyOn(common.logger, 'error').mockImplementation(() => {}),
+  info: spyOn(common.logger, 'info').mockImplementation(() => {}),
+  warn: spyOn(common.logger, 'warn').mockImplementation(() => {}),
+  error: spyOn(common.logger, 'error').mockImplementation(() => {}),
 }
 
 afterAll(() => {
@@ -33,23 +20,23 @@ afterAll(() => {
 
 import { sendResponses } from '../delivery'
 
-function createApi(): TestTelegramApi {
+function createApi() {
   return {
-    getChatMember: jest.fn(),
-    getFile: jest.fn(),
-    sendMessage: jest.fn().mockResolvedValue({ message_id: 1 }),
-    sendRichMessage: jest.fn().mockResolvedValue({ message_id: 8 }),
-    sendRichMessageDraft: jest.fn().mockResolvedValue(true),
-    sendPhoto: jest.fn().mockResolvedValue({ message_id: 2 }),
-    sendAudio: jest.fn().mockResolvedValue({ message_id: 9 }),
-    sendDocument: jest.fn().mockResolvedValue({ message_id: 10 }),
-    sendVoice: jest.fn().mockResolvedValue({ message_id: 3 }),
-    sendVideo: jest.fn().mockResolvedValue({ message_id: 4 }),
-    sendAnimation: jest.fn().mockResolvedValue({ message_id: 5 }),
-    sendSticker: jest.fn().mockResolvedValue({ message_id: 6 }),
-    sendDice: jest.fn().mockResolvedValue({ message_id: 7 }),
-    sendChatAction: jest.fn(),
-  }
+    getChatMember: mock(),
+    getFile: mock(),
+    sendMessage: mock().mockResolvedValue({ message_id: 1 }),
+    sendRichMessage: mock().mockResolvedValue({ message_id: 8 }),
+    sendRichMessageDraft: mock().mockResolvedValue(true),
+    sendPhoto: mock().mockResolvedValue({ message_id: 2 }),
+    sendAudio: mock().mockResolvedValue({ message_id: 9 }),
+    sendDocument: mock().mockResolvedValue({ message_id: 10 }),
+    sendVoice: mock().mockResolvedValue({ message_id: 3 }),
+    sendVideo: mock().mockResolvedValue({ message_id: 4 }),
+    sendAnimation: mock().mockResolvedValue({ message_id: 5 }),
+    sendSticker: mock().mockResolvedValue({ message_id: 6 }),
+    sendDice: mock().mockResolvedValue({ message_id: 7 }),
+    sendChatAction: mock(),
+  } satisfies TelegramApi
 }
 
 function createMissingReplyError() {
@@ -62,7 +49,7 @@ function createMissingReplyError() {
 describe('sendResponses', () => {
   test('reports an acknowledged media send before a later delivery fails', async () => {
     const api = createApi()
-    const onDelivered = jest.fn()
+    const onDelivered = mock()
     api.sendVoice.mockRejectedValue(new Error('voice unavailable'))
     await expect(
       sendResponses({
@@ -98,7 +85,7 @@ describe('sendResponses', () => {
 
   test('does not report delivery when all attempts fail', async () => {
     const api = createApi()
-    const onDelivered = jest.fn()
+    const onDelivered = mock()
     api.sendRichMessage.mockRejectedValue(new Error('unavailable'))
     api.sendMessage.mockRejectedValue(new Error('unavailable'))
     await expect(

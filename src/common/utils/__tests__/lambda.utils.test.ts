@@ -1,4 +1,5 @@
 import { type InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
+import { mock, spyOn } from 'bun:test'
 
 import { invokeLambda, invokeLambdaForBuffer } from '..'
 
@@ -7,24 +8,25 @@ type LambdaSend = LambdaClient['send']
 const mockLambdaSend = (
   implementation: (this: LambdaClient, command: InvokeCommand) => unknown,
 ) =>
-  jest
-    .spyOn(LambdaClient.prototype, 'send')
-    .mockImplementation(implementation as unknown as LambdaSend)
+  spyOn(LambdaClient.prototype, 'send').mockImplementation(
+    implementation as unknown as LambdaSend,
+  )
 
 describe('invokeLambda', () => {
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('should call lambda with provided options', async () => {
-    mockLambdaSend(() => 'lambda response!!')
+    const response = { StatusCode: 200, $metadata: {} }
+    mockLambdaSend(async () => response)
 
     expect(
       await invokeLambda({
         name: 'my-function',
         payload: { key: 'value' },
       }),
-    ).toEqual('lambda response!!')
+    ).toEqual(response)
   })
 
   test('should set InvocationType to Event when async is true', async () => {
@@ -114,7 +116,7 @@ describe('invokeLambdaForBuffer', () => {
   }
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('should decode a base64 body', async () => {

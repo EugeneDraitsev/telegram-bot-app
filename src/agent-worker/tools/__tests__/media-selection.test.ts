@@ -1,5 +1,5 @@
-import type { MediaBuffer } from '@tg-bot/common'
 import { selectMediaForTool } from '../media-selection'
+import type { MediaBuffer } from '@tg-bot/common'
 
 const requestImage: MediaBuffer = {
   buffer: Buffer.from('request-image'),

@@ -1,4 +1,3 @@
-import { getErrorMessage, logger, type MediaBuffer } from '@tg-bot/common'
 import {
   generateLyriaMusic,
   getLyriaRetryTimeoutMs,
@@ -20,6 +19,7 @@ import {
 } from './context'
 import { getMediaIdsParameter, selectMediaForTool } from './media-selection'
 import { getMediaCaption, getTrackTitle } from './media-text'
+import { getErrorMessage, logger, type MediaBuffer } from '@tg-bot/common'
 
 // A generation observed at 20-40s; below this a retry only burns a paid call
 // whose result the tool timeout would discard anyway.

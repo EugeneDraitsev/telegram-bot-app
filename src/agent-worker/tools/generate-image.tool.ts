@@ -2,7 +2,6 @@
  * Tool for generating/editing AI images.
  */
 
-import { buildImageEditTargetPrompt, getErrorMessage } from '@tg-bot/common'
 import {
   generateAgentImage,
   IMAGE_TOOL_TIMEOUT_MS,
@@ -10,6 +9,7 @@ import {
 import type { AgentTool } from '../types'
 import { addResponse, claimGeneratedMedia, requireToolContext } from './context'
 import { getMediaIdsParameter, selectMediaForTool } from './media-selection'
+import { buildImageEditTargetPrompt, getErrorMessage } from '@tg-bot/common'
 
 export const generateImageTool: AgentTool = {
   execution: ['after-data'],

@@ -1,12 +1,8 @@
 import { type Bot, type Context, InputFile } from 'grammy/web'
+
 import type { Api } from 'grammy'
 
-import {
-  isAiAllowedChat,
-  logger,
-  sendRichMessageWithFallback,
-  trySendWidget,
-} from '@tg-bot/common'
+import { commands } from '../reply-command-names'
 import {
   buildCurrencyBackgroundDebugCaption,
   getCurrencyBackgroundImage,
@@ -24,6 +20,12 @@ import type {
   CurrencyRateSection,
 } from './types'
 import { buildCurrencyWidgetHtml } from './widget'
+import {
+  isAiAllowedChat,
+  logger,
+  sendRichMessageWithFallback,
+  trySendWidget,
+} from '@tg-bot/common'
 
 export type { CurrenciesResponse, CurrencyMessages, CurrencyRateSection }
 
@@ -257,12 +259,16 @@ export async function sendCurrencyCommand(
 }
 
 const setupCurrencyCommands = (bot: Bot) => {
-  bot.command('c', (ctx) => sendCurrencyCommand(ctx, { widget: true }))
-  bot.command('cf', (ctx) => sendCurrencyCommand(ctx, { forceFallback: true }))
-  bot.command('cs', (ctx) =>
+  bot.command(commands.currency, (ctx) =>
+    sendCurrencyCommand(ctx, { widget: true }),
+  )
+  bot.command(commands.currencyText, (ctx) =>
+    sendCurrencyCommand(ctx, { forceFallback: true }),
+  )
+  bot.command(commands.currencyNews, (ctx) =>
     sendCurrencyCommand(ctx, SCHEDULED_CURRENCY_MESSAGE_OPTIONS),
   )
-  bot.command('ci', (ctx) =>
+  bot.command(commands.currencyDebug, (ctx) =>
     sendCurrencyCommand(ctx, {
       includeBackgroundImage: true,
       debugBackground: true,

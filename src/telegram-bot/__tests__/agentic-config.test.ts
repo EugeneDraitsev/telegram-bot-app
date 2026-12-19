@@ -1,7 +1,9 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Bot, Context } from 'grammy/web'
 
-import * as common from '@tg-bot/common'
 import setupAgenticConfig from '../configuration-commands/agentic-config'
+import * as common from '@tg-bot/common'
 
 type CommandHandler = (ctx: Context) => Promise<unknown>
 
@@ -40,15 +42,15 @@ function createContext({
     from: message.from,
     message,
     api: {
-      getChatMember: jest.fn().mockResolvedValue({ status }),
+      getChatMember: mock().mockResolvedValue({ status }),
     },
-    reply: jest.fn().mockResolvedValue(undefined),
+    reply: mock().mockResolvedValue(undefined),
   } as unknown as Context
 }
 
 describe('agentic configuration command authorization', () => {
-  const toggleSpy = jest.spyOn(common, 'toggleAgenticChat')
-  const allowSpy = jest.spyOn(common, 'setChatAiAllowed')
+  const toggleSpy = spyOn(common, 'toggleAgenticChat')
+  const allowSpy = spyOn(common, 'setChatAiAllowed')
   const originalOwnerId = process.env.BOT_OWNER_ID
 
   beforeEach(() => {

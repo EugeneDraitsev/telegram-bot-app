@@ -1,13 +1,15 @@
+import { mock, spyOn } from 'bun:test'
 import { SignJWT } from 'jose'
+
 import type { APIGatewayProxyEvent } from 'aws-lambda'
 
-import * as common from '@tg-bot/common'
 import {
   handleAdminApi,
   mergeAdminChats,
   paginateAdminChats,
   parseAdminChatListOptions,
 } from '../index'
+import * as common from '@tg-bot/common'
 
 const originalEnv = { ...process.env }
 
@@ -191,16 +193,14 @@ describe('admin API chat directory', () => {
 
   test('lets a signed-in user list only their observed chats', async () => {
     const token = await signSession('7', 'Alice')
-    const chatsSpy = jest
-      .spyOn(common, 'getStoredUserChats')
-      .mockResolvedValue([
-        {
-          chatId: '-1001',
-          chatInfo: { id: -1001, type: 'group', title: 'Shared chat' },
-          lastActivityAt: 123,
-          messageCount: 8,
-        },
-      ])
+    const chatsSpy = spyOn(common, 'getStoredUserChats').mockResolvedValue([
+      {
+        chatId: '-1001',
+        chatInfo: { id: -1001, type: 'group', title: 'Shared chat' },
+        lastActivityAt: 123,
+        messageCount: 8,
+      },
+    ])
 
     try {
       const response = await handleAdminApi(
@@ -230,7 +230,7 @@ describe('admin API chat directory', () => {
         ],
       })
     } finally {
-      jest.restoreAllMocks()
+      mock.restore()
     }
   })
 
@@ -258,9 +258,7 @@ describe('admin API chat directory', () => {
 
   test('issues a short-lived token only for a stored user-chat pair', async () => {
     const token = await signSession('7')
-    const accessSpy = jest
-      .spyOn(common, 'hasStoredChatUser')
-      .mockResolvedValue(true)
+    const accessSpy = spyOn(common, 'hasStoredChatUser').mockResolvedValue(true)
 
     try {
       const response = await handleAdminApi(
@@ -280,24 +278,33 @@ describe('admin API chat directory', () => {
         common.verifyStatisticsAccessToken('-1001', body.accessToken),
       ).toBe(true)
     } finally {
-      jest.restoreAllMocks()
+      mock.restore()
     }
   })
 
+  // The warm directory cache survives between cases. Advance past its TTL
+  // before each scan test, regardless of which case ran first.
+  let scanTime = Date.now()
+  function expireScanCache() {
+    scanTime += 60_001
+    spyOn(Date, 'now').mockReturnValue(scanTime)
+  }
+
   test('caches admin scans and invalidates configuration rows after a write', async () => {
     const token = await signSession('42', 'Owner')
-    const scanSpy = jest.spyOn(common, 'dynamoScanAll').mockResolvedValue([])
-    const updateSpy = jest
-      .spyOn(common, 'setChatConfigurationFlags')
-      .mockResolvedValue({
-        configuration: {
-          chatId: '-1001',
-          aiAllowed: true,
-          agenticEnabled: false,
-          version: 1,
-        },
-      })
-    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(10_000)
+    const scanSpy = spyOn(common, 'dynamoScanAll').mockResolvedValue([])
+    const updateSpy = spyOn(
+      common,
+      'setChatConfigurationFlags',
+    ).mockResolvedValue({
+      configuration: {
+        chatId: '-1001',
+        aiAllowed: true,
+        agenticEnabled: false,
+        version: 1,
+      },
+    })
+    expireScanCache()
     const authenticatedEvent = event({
       headers: { authorization: `Bearer ${token}` },
     })
@@ -329,19 +336,20 @@ describe('admin API chat directory', () => {
       expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(2)
       expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(1)
 
-      nowSpy.mockReturnValue(70_001)
+      expireScanCache()
       expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
       expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(3)
       expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(2)
     } finally {
-      jest.restoreAllMocks()
+      mock.restore()
     }
   })
 
   test('invalidates cached configuration rows after a write conflict', async () => {
     const token = await signSession('42', 'Owner')
-    const scanSpy = jest.spyOn(common, 'dynamoScanAll').mockResolvedValue([])
-    jest.spyOn(common, 'setChatConfigurationFlags').mockResolvedValue({
+    expireScanCache()
+    const scanSpy = spyOn(common, 'dynamoScanAll').mockResolvedValue([])
+    spyOn(common, 'setChatConfigurationFlags').mockResolvedValue({
       conflict: true,
       error: 'Chat configuration changed; refresh and try again',
     })
@@ -372,7 +380,7 @@ describe('admin API chat directory', () => {
         ),
       ).toHaveLength(2)
     } finally {
-      jest.restoreAllMocks()
+      mock.restore()
     }
   })
 

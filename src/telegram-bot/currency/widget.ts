@@ -1,5 +1,5 @@
-import { buildWidgetHtml, widgetJson } from '@tg-bot/common'
 import type { CurrencyHistoryDay, CurrencySnapshot } from './types'
+import { buildWidgetHtml, widgetJson } from '@tg-bot/common'
 
 const UP_RGB = '52,199,89'
 const DOWN_RGB = '255,59,48'
@@ -263,6 +263,7 @@ export function buildCurrencyWidgetHtml(
   const chartHeight = tableHeight - PANEL_CHROME_PX
 
   return buildWidgetHtml({
+    introHelpers: false,
     style: STYLE,
     body: `<div class="card" id="tb">${groups.join('<div class="hr"></div>')}
 <div class="ov" id="ov"><div class="hd"><span id="nm"></span><button id="x">×</button></div><div class="vr"><b id="val"></b><span id="ch"></span></div>

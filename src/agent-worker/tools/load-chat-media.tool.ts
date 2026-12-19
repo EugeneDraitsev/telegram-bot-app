@@ -1,9 +1,3 @@
-import {
-  getErrorMessage,
-  getMessageMediaRefs,
-  getRawHistory,
-  resolveMediaBuffers,
-} from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import {
   MAX_MODEL_INSPECTION_MEDIA,
@@ -11,6 +5,12 @@ import {
   registerToolMediaBuffers,
   requireToolContext,
 } from './context'
+import {
+  getErrorMessage,
+  getMessageMediaRefs,
+  getRawHistory,
+  resolveMediaBuffers,
+} from '@tg-bot/common'
 
 function getMessageId(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {

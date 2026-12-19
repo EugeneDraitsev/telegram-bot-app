@@ -1,13 +1,7 @@
 import { z } from 'zod'
+
 import type { Message } from 'grammy/types'
 
-import {
-  findCommand,
-  formatWeatherText,
-  getDynamicToolsRaw,
-  getParsedText,
-  getWeather,
-} from '@tg-bot/common'
 import type {
   SearchWebOptions,
   WebSearchResponseFormat,
@@ -18,6 +12,13 @@ import {
   searchWebWithFallback,
   type WebSearchTrackingOptions,
 } from './web-search-runner'
+import {
+  findCommand,
+  formatWeatherText,
+  getDynamicToolsRaw,
+  getParsedText,
+  getWeather,
+} from '@tg-bot/common'
 
 const MAX_DYNAMIC_TOOLS = 16
 

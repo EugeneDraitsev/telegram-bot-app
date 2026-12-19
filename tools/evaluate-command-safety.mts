@@ -1,12 +1,13 @@
 import { writeFile } from 'node:fs/promises'
+
 import type { Message } from 'grammy/types'
 
-import { logger } from '@tg-bot/common'
 import {
-  COMMAND_CYBER_RISK_THRESHOLD,
   checkCommandSafety,
+  COMMAND_CYBER_RISK_THRESHOLD,
 } from '../src/agent-worker/agent/command-safety.js'
 import { COMMAND_SAFETY_ROLE } from '../src/agent-worker/agent/models.js'
+import { logger } from '@tg-bot/common'
 
 if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required')
 logger.level = 'silent'

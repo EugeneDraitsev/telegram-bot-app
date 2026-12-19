@@ -2,10 +2,10 @@
  * Tool for getting weather information
  */
 
-import { formatWeatherText, getErrorMessage, getWeather } from '@tg-bot/common'
 import { buildWeatherWidgetHtml } from '../../telegram-bot/external-apis/weather-widget'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
+import { formatWeatherText, getErrorMessage, getWeather } from '@tg-bot/common'
 
 export const weatherTool: AgentTool = {
   execution: ['terminal'],

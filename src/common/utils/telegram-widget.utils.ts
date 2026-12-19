@@ -1,4 +1,5 @@
 import { deflateSync } from 'node:zlib'
+
 import type { Api } from 'grammy'
 import type { Chat, Message } from 'grammy/types'
 
@@ -24,16 +25,19 @@ export const WIDGET_ROW_STYLE = `
 .v{color:var(--ht);font-size:12px;white-space:nowrap}.p{width:40px;text-align:right;font-weight:700}
 `
 
-// onShow plays an intro once, when the widget is actually on screen. Intros
-// animate transforms only: Telegram stops a widget that has more than 16
-// translucent elements at once.
 const BASE_SCRIPT = `
 const T=window.TelegramWidget,$=(i)=>document.getElementById(i),A=(el,k,o)=>{try{el.animate(k,o)}catch(e){}}
 const tick=()=>T&&T.HapticFeedback.selectionChanged()
+const say=(text)=>{const tip=$('tip');tip.textContent=text;A(tip,[{transform:'translateY(6px)'},{transform:'none'}],{duration:260});tick()}
+`
+
+// onShow plays an intro once, when the widget is actually on screen. Intros
+// animate transforms only: Telegram stops a widget that has more than 16
+// translucent elements at once.
+const ANIMATION_SCRIPT = `
 const tween=(ms,f)=>{const t0=Date.now(),s=()=>{const p=Math.min(1,(Date.now()-t0)/ms);f(1-Math.pow(1-p,3));if(p<1)requestAnimationFrame(s)};s()}
 const grow=(el,axis,delay)=>A(el,[{transform:'scale'+axis+'(0)'},{transform:'scale'+axis+'(1.1)',offset:.6},{transform:'none'}],{duration:800,delay,easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'})
 const bounce=(el)=>A(el,[{transform:'none'},{transform:'scaleY(1.15)'},{transform:'none'}],{duration:400,easing:'cubic-bezier(.34,1.56,.64,1)'})
-const say=(text)=>{const tip=$('tip');tip.textContent=text;A(tip,[{transform:'translateY(6px)'},{transform:'none'}],{duration:260});tick()}
 let shown=0
 const onShow=(f)=>{const go=()=>{if(!shown++&&!matchMedia('(prefers-reduced-motion: reduce)').matches)f()};if(!T||T.isActive)go();else T.onEvent('activated',go)}
 `
@@ -55,11 +59,12 @@ export const fitsWidgetLimits = (html: string) =>
 
 /** Wraps a widget in the shared theme and script helpers. */
 export function buildWidgetHtml(parts: {
+  introHelpers?: boolean
   style: string
   body: string
   script: string
 }): string {
-  return `<!doctype html><html><head><style>${BASE_STYLE}${parts.style}</style></head><body>${parts.body}<script>${BASE_SCRIPT}${parts.script}</script></body></html>`
+  return `<!doctype html><html><head><style>${BASE_STYLE}${parts.style}</style></head><body>${parts.body}<script>${BASE_SCRIPT}${parts.introHelpers === false ? '' : ANIMATION_SCRIPT}${parts.script}</script></body></html>`
 }
 
 /**

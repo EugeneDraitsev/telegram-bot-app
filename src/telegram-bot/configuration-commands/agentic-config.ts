@@ -1,5 +1,6 @@
 import type { Bot, Context } from 'grammy/web'
 
+import { commands } from '../reply-command-names'
 import {
   getParsedText,
   isBotOwner,
@@ -59,10 +60,10 @@ function ownerAllowlistHandler(aiAllowed: boolean) {
 }
 
 const setupAgenticConfig = (bot: Bot) => {
-  bot.command('allowai', ownerAllowlistHandler(true))
-  bot.command('disallowai', ownerAllowlistHandler(false))
+  bot.command(commands.allowAI, ownerAllowlistHandler(true))
+  bot.command(commands.disallowAI, ownerAllowlistHandler(false))
 
-  bot.command('toggle', async (ctx) => {
+  bot.command(commands.toggle, async (ctx) => {
     const chatId = ctx.chat?.id
     if (!chatId) {
       return ctx.reply('❌ Could not determine chat ID')

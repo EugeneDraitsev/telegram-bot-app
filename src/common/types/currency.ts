@@ -9,8 +9,7 @@ export interface CurrencyRateSection {
   readonly title: string
   readonly provider?: string
   readonly columns?:
-    | readonly [string, string]
-    | readonly [string, string, string]
+    readonly [string, string] | readonly [string, string, string]
   readonly rows: CurrencyRateRow[]
   readonly note?: string
   readonly error?: string

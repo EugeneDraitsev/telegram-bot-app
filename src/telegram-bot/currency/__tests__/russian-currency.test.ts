@@ -1,6 +1,7 @@
-const mockFetchBrentPrice = jest.fn()
+import { mock } from 'bun:test'
+const mockFetchBrentPrice = mock()
 
-jest.mock('../brent', () => ({
+void mock.module('../brent', () => ({
   fetchBrentPrice: mockFetchBrentPrice,
 }))
 

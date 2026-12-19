@@ -1,6 +1,7 @@
-const mockGetCurrencyImage = jest.fn()
+import { mock } from 'bun:test'
+const mockGetCurrencyImage = mock()
 
-jest.mock('../image', () => ({
+void mock.module('../image', () => ({
   getCurrencyImage: mockGetCurrencyImage,
 }))
 
@@ -21,9 +22,9 @@ const messages: CurrencyMessages = {
 
 function createApi() {
   return {
-    sendMessage: jest.fn().mockResolvedValue({ message_id: 1 }),
-    sendPhoto: jest.fn().mockResolvedValue({ message_id: 2 }),
-    sendRichMessage: jest.fn().mockResolvedValue({ message_id: 3 }),
+    sendMessage: mock().mockResolvedValue({ message_id: 1 }),
+    sendPhoto: mock().mockResolvedValue({ message_id: 2 }),
+    sendRichMessage: mock().mockResolvedValue({ message_id: 3 }),
   }
 }
 

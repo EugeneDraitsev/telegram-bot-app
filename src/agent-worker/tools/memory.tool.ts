@@ -2,14 +2,14 @@
  * Tools for reading and updating agent memory (chat-scoped and global).
  */
 
+import type { AgentTool } from '../types'
+import { requireToolContext, setToolChatMemory } from './context'
 import {
   getChatMemory,
   getErrorMessage,
   getGlobalMemory,
   setChatMemory,
 } from '@tg-bot/common'
-import type { AgentTool } from '../types'
-import { requireToolContext, setToolChatMemory } from './context'
 
 export const getMemoryTool: AgentTool = {
   declaration: {

@@ -1,7 +1,7 @@
+import { spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import type { MediaBuffer } from '@tg-bot/common'
-import { logger } from '@tg-bot/common'
 import {
   claimGeneratedMedia,
   queueModelInspectionMedia,
@@ -13,6 +13,8 @@ import {
   trackToolModelCall,
   withToolMediaBuffers,
 } from '../context'
+import type { MediaBuffer } from '@tg-bot/common'
+import { logger } from '@tg-bot/common'
 
 const message = {
   chat: { id: 123 },
@@ -30,7 +32,7 @@ function image(label: string): MediaBuffer {
 
 describe('tool context', () => {
   test('keeps model-call logs isolated for parallel tools and their fallbacks', async () => {
-    const log = jest.spyOn(logger, 'info').mockImplementation(() => {})
+    const log = spyOn(logger, 'info').mockImplementation(() => {})
     try {
       await runWithToolContext(message, undefined, () =>
         Promise.all(

@@ -1,10 +1,10 @@
+import { buildMetricsWidgetHtml } from '../metrics-widget'
 import {
   buildMetricsReport,
   fitsWidgetLimits,
   formatMetricsCaption,
   type MetricEntry,
 } from '@tg-bot/common'
-import { buildMetricsWidgetHtml } from '../metrics-widget'
 
 const NOW = Date.UTC(2026, 10, 12, 12)
 const HOUR = 60 * 60 * 1000

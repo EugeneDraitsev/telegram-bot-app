@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process'
 import { Bot } from 'grammy/web'
+import { spawnSync } from 'node:child_process'
 
 // Resolve the bot identity once per deployment, before Lambda handles any updates.
 export async function resolveDeploymentBotInfo(token: string): Promise<string> {

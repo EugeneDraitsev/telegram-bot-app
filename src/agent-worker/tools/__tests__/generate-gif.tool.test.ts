@@ -1,27 +1,30 @@
+import { mock, spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import type { MediaBuffer } from '@tg-bot/common'
-import * as common from '@tg-bot/common'
 import * as imageService from '../../services/image-generation'
 import { getCollectedResponses, runWithToolContext } from '../context'
 import { generateGifTool } from '../generate-gif.tool'
+import type { MediaBuffer } from '@tg-bot/common'
+import * as common from '@tg-bot/common'
 
 const message = { chat: { id: 123 }, message_id: 55 } as Message
 
 describe('generateGifTool', () => {
   beforeEach(() => {
-    jest
-      .spyOn(common, 'extractTelegramVideoFrames')
-      .mockResolvedValue([Buffer.from('first'), Buffer.from('last')])
-    jest
-      .spyOn(imageService, 'generateAgentGif')
-      .mockImplementation(async (_prompt, timing) => ({
+    spyOn(common, 'extractTelegramVideoFrames').mockResolvedValue([
+      Buffer.from('first'),
+      Buffer.from('last'),
+    ])
+    spyOn(imageService, 'generateAgentGif').mockImplementation(
+      async (_prompt, timing) => ({
         gif: Buffer.from('GIF89a'),
         timing,
-      }))
+      }),
+    )
   })
 
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => mock.restore())
 
   test('queues the generated GIF as an animation upload', async () => {
     const [result, responses] = await runWithToolContext(
@@ -64,7 +67,7 @@ describe('generateGifTool', () => {
   })
 
   test('reports the timing the API actually used', async () => {
-    jest.spyOn(imageService, 'generateAgentGif').mockResolvedValueOnce({
+    spyOn(imageService, 'generateAgentGif').mockResolvedValueOnce({
       gif: Buffer.from('GIF89a'),
       timing: { frameCount: 9, frameDurationMs: 200 },
     })
@@ -153,9 +156,9 @@ describe('generateGifTool', () => {
   )
 
   test('does not generate an unrelated GIF when source extraction fails', async () => {
-    jest
-      .spyOn(common, 'extractTelegramVideoFrames')
-      .mockRejectedValueOnce(new Error('source download failed'))
+    spyOn(common, 'extractTelegramVideoFrames').mockRejectedValueOnce(
+      new Error('source download failed'),
+    )
     const animation: MediaBuffer = {
       ...image,
       mimeType: 'video/mp4',

@@ -1,3 +1,5 @@
+import { type Mock, spyOn } from 'bun:test'
+
 import type { Chat, User } from 'grammy/types'
 
 import * as utils from '../../../utils'
@@ -9,8 +11,8 @@ import {
   shouldSkipStatsBroadcast,
 } from '../chat-events'
 
-const transactSpy = jest.spyOn(utils, 'dynamoTransactWrite')
-const invokeLambdaSpy = jest.spyOn(utils, 'invokeLambda')
+const transactSpy = spyOn(utils, 'dynamoTransactWrite')
+const invokeLambdaSpy = spyOn(utils, 'invokeLambda')
 
 describe('shouldSkipStatsBroadcast', () => {
   const originalEnv = process.env
@@ -71,7 +73,7 @@ describe('recordChatActivity', () => {
   const chat = { id: -100, type: 'group', title: 'Test chat' } as Chat
 
   const originalEnv = process.env
-  let probe: jest.SpiedFunction<typeof utils.dynamoQuery>
+  let probe: Mock<typeof utils.dynamoQuery>
 
   beforeEach(() => {
     process.env = {
@@ -79,9 +81,10 @@ describe('recordChatActivity', () => {
       WEBSOCKET_CONNECTIONS_TABLE_NAME: 'connections',
       WEBSOCKET_CONNECTIONS_CHAT_ID_INDEX_NAME: 'by-chat',
     }
-    probe = jest
-      .spyOn(utils, 'dynamoQuery')
-      .mockResolvedValue({ $metadata: {}, Count: 0 })
+    probe = spyOn(utils, 'dynamoQuery').mockResolvedValue({
+      $metadata: {},
+      Count: 0,
+    })
     transactSpy.mockReset().mockResolvedValue({} as never)
     invokeLambdaSpy.mockReset().mockResolvedValue(undefined as never)
     process.env.WEBSOCKET_BROADCAST_FUNCTION_NAME = 'broadcast-fn'
@@ -264,9 +267,9 @@ describe('getChatMessageCounts', () => {
   const now = Date.UTC(2026, 7, 20, 13, 37)
 
   test('counts inside DynamoDB, one bounded query per bucket', async () => {
-    const countSpy = jest
-      .spyOn(utils, 'dynamoCountAll')
-      .mockResolvedValue(4 as never)
+    const countSpy = spyOn(utils, 'dynamoCountAll').mockResolvedValue(
+      4 as never,
+    )
 
     const points = await getChatMessageCounts(-100, 'week', now)
 

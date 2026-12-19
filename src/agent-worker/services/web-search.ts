@@ -1,17 +1,17 @@
 import { generateText, type ToolSet } from 'ai'
 
 import {
+  getModelProviderOptions,
+  type ModelChoice,
+  WEB_SEARCH_ROLE,
+} from '../agent/models'
+import {
   getAiSdkAnthropicTools,
   getAiSdkLanguageModel,
   getAiSdkOpenAiTools,
   getErrorMessage,
   logger,
 } from '@tg-bot/common'
-import {
-  getModelProviderOptions,
-  type ModelChoice,
-  WEB_SEARCH_ROLE,
-} from '../agent/models'
 
 export type WebSearchResponseFormat = 'brief' | 'detailed' | 'list'
 

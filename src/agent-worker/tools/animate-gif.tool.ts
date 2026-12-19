@@ -2,10 +2,10 @@
  * Tool for generating animated text GIFs via the Giphy API.
  */
 
-import { getErrorMessage, sample } from '@tg-bot/common'
 import type { AgentTool } from '../types'
 import { addResponse, requireToolContext } from './context'
 import { fetchGiphyGifs, getMediaUrl } from './search-gif.tool'
+import { getErrorMessage, sample } from '@tg-bot/common'
 
 const ANIMATE_RESULTS_LIMIT = 10
 

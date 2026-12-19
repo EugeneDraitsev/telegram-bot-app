@@ -1,12 +1,7 @@
 export type AiProvider = 'anthropic' | 'google' | 'openai'
 
 export type AiReasoningEffort =
-  | 'none'
-  | 'minimal'
-  | 'low'
-  | 'medium'
-  | 'high'
-  | 'xhigh'
+  'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 
 export interface AiModelConfig {
   provider: AiProvider

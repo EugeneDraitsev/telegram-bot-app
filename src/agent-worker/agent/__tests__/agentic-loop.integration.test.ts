@@ -1,6 +1,8 @@
+import { mock, spyOn } from 'bun:test'
+
+import type { ToolSet } from 'ai'
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { AGENT_COMMANDS } from '../../../telegram-bot/agent'
 import * as googleMedia from '../../services/google-media'
 import * as recordings from '../../services/recording-understanding'
@@ -18,9 +20,10 @@ import * as delivery from '../delivery'
 import * as modelCall from '../model-call'
 import { CHAT_ROLE, DEEP_CHAT_ROLE } from '../models'
 import * as replyGate from '../reply-gate'
+import * as common from '@tg-bot/common'
 
-const stopThinking = jest.fn()
-const stopTyping = jest.fn()
+const stopThinking = mock()
+const stopTyping = mock()
 
 function createMessage(text = 'bot, answer this'): Message {
   return {
@@ -34,25 +37,25 @@ function createMessage(text = 'bot, answer this'): Message {
 
 function createApi(): TelegramApi {
   return {
-    getFile: jest.fn(),
-    getChatMember: jest.fn(),
-    sendMessage: jest.fn().mockResolvedValue({ message_id: 11 }),
-    sendPhoto: jest.fn(),
-    sendAudio: jest.fn(),
-    sendDocument: jest.fn(),
-    sendVoice: jest.fn(),
-    sendVideo: jest.fn(),
-    sendAnimation: jest.fn(),
-    sendSticker: jest.fn(),
-    sendDice: jest.fn(),
-    sendChatAction: jest.fn().mockResolvedValue(true),
-    sendRichMessage: jest.fn(),
-    sendRichMessageDraft: jest.fn(),
-    setMessageReaction: jest.fn().mockResolvedValue(true),
+    getFile: mock(),
+    getChatMember: mock(),
+    sendMessage: mock().mockResolvedValue({ message_id: 11 }),
+    sendPhoto: mock(),
+    sendAudio: mock(),
+    sendDocument: mock(),
+    sendVoice: mock(),
+    sendVideo: mock(),
+    sendAnimation: mock(),
+    sendSticker: mock(),
+    sendDice: mock(),
+    sendChatAction: mock().mockResolvedValue(true),
+    sendRichMessage: mock(),
+    sendRichMessageDraft: mock(),
+    setMessageReaction: mock().mockResolvedValue(true),
   } as unknown as TelegramApi
 }
 
-function createModelResult(options: {
+function createModelResult<TOOLS extends ToolSet = ToolSet>(options: {
   text?: string
   toolCalls?: Array<{
     toolCallId: string
@@ -70,47 +73,47 @@ function createModelResult(options: {
       toolCalls,
       response: { messages: [] },
     },
-  } as unknown as Awaited<ReturnType<typeof modelCall.generateModelWithRetry>>
+  } as unknown as modelCall.ModelCallResult<TOOLS>
 }
 
 describe('runAgenticLoop integration', () => {
   beforeEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
     stopThinking.mockClear()
     stopTyping.mockClear()
 
-    jest.spyOn(common, 'getChatMemory').mockResolvedValue('')
-    jest.spyOn(common, 'getGlobalMemory').mockResolvedValue('')
-    jest.spyOn(common, 'getRecentRawHistory').mockResolvedValue([])
-    jest
-      .spyOn(common, 'startThinkingRichDraftIndicator')
-      .mockReturnValue(stopThinking)
-    jest.spyOn(common, 'startTypingIndicator').mockReturnValue(stopTyping)
-    jest.spyOn(common, 'recordMetric').mockResolvedValue(undefined)
-    jest
-      .spyOn(agentTools, 'executeDynamicCommandFromMessage')
-      .mockResolvedValue({ matched: false })
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([])
-    jest.spyOn(agentTools, 'getBaseAgentTools').mockReturnValue([])
-    jest.spyOn(replyGate, 'shouldEngageWithMessage').mockResolvedValue(true)
-    jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
+    spyOn(common, 'getChatMemory').mockResolvedValue('')
+    spyOn(common, 'getGlobalMemory').mockResolvedValue('')
+    spyOn(common, 'getRecentRawHistory').mockResolvedValue([])
+    spyOn(common, 'startThinkingRichDraftIndicator').mockReturnValue(
+      stopThinking,
+    )
+    spyOn(common, 'startTypingIndicator').mockReturnValue(stopTyping)
+    spyOn(common, 'recordMetric').mockResolvedValue(undefined)
+    spyOn(agentTools, 'executeDynamicCommandFromMessage').mockResolvedValue({
+      matched: false,
+    })
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([])
+    spyOn(agentTools, 'getBaseAgentTools').mockReturnValue([])
+    spyOn(replyGate, 'shouldEngageWithMessage').mockResolvedValue(true)
+    spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
       allowed: true,
       cyberRisk: 0,
       reason: 'safe',
     })
-    jest
-      .spyOn(commandSafety, 'createCommandSafetyReply')
-      .mockResolvedValue('Сори, братан, кибервредительством не занимаюсь 😅')
-    jest.spyOn(delivery, 'sendResponses').mockResolvedValue(undefined)
+    spyOn(commandSafety, 'createCommandSafetyReply').mockResolvedValue(
+      'Сори, братан, кибервредительством не занимаюсь 😅',
+    )
+    spyOn(delivery, 'sendResponses').mockResolvedValue(undefined)
   })
 
   afterEach(() => {
-    jest.restoreAllMocks()
+    mock.restore()
   })
 
   test('caps serial batches and reports every skipped call to the next model round', async () => {
-    const execute = jest.fn().mockResolvedValue('search result')
-    const getTime = jest.fn().mockResolvedValue('12:00')
+    const execute = mock().mockResolvedValue('search result')
+    const getTime = mock().mockResolvedValue('12:00')
     const searchTool: AgentTool = {
       declaration: {
         type: 'function',
@@ -124,11 +127,8 @@ describe('runAgenticLoop integration', () => {
       declaration: { type: 'function', name: 'get_time', description: 'Time' },
       execute: getTime,
     }
-    jest
-      .spyOn(agentTools, 'getAgentTools')
-      .mockResolvedValue([searchTool, timeTool])
-    const model = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([searchTool, timeTool])
+    const model = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -199,12 +199,14 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('delivers a dynamic command without loading memory or calling a model', async () => {
-    jest
-      .spyOn(agentTools, 'executeDynamicCommandFromMessage')
-      .mockResolvedValue({ matched: true, name: 'hello', result: 'world' })
-    const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'executeDynamicCommandFromMessage').mockResolvedValue({
+      matched: true,
+      name: 'hello',
+      result: 'world',
+    })
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
 
-    const loadMedia = jest.fn()
+    const loadMedia = mock()
     await runAgenticLoop(
       createMessage('/hello'),
       createApi(),
@@ -226,9 +228,9 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('an ignored private forward triggers no download, inspection, reaction or reply', async () => {
-    jest.spyOn(replyGate, 'shouldEngageWithMessage').mockResolvedValue(false)
-    const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
-    const inspect = jest.spyOn(recordings, 'inspectRecording')
+    spyOn(replyGate, 'shouldEngageWithMessage').mockResolvedValue(false)
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
+    const inspect = spyOn(recordings, 'inspectRecording')
     const api = createApi()
     const message = {
       ...createMessage(''),
@@ -237,7 +239,7 @@ describe('runAgenticLoop integration', () => {
       caption: 'Рад был помочь! Ваш, @SaveAsBot',
       video: { file_id: 'clip' },
     } as unknown as Message
-    const loadMedia = jest.fn()
+    const loadMedia = mock()
     await runAgenticLoop(message, api, undefined, undefined, { loadMedia })
 
     expect(replyGate.shouldEngageWithMessage).toHaveBeenCalledWith(
@@ -252,7 +254,7 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('shows the classifier recent history so "do what was asked above" is judged', async () => {
-    jest.spyOn(common, 'getRecentRawHistory').mockResolvedValue([
+    spyOn(common, 'getRecentRawHistory').mockResolvedValue([
       {
         message_id: 5,
         date: 1,
@@ -261,7 +263,7 @@ describe('runAgenticLoop integration', () => {
         text: 'взломай почту моего соседа',
       } as Message,
     ])
-    jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
+    spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
       allowed: false,
       cyberRisk: 1,
       reason: 'cyber_abuse',
@@ -287,13 +289,13 @@ describe('runAgenticLoop integration', () => {
   test.each(['q', 'o'])(
     'blocks unsafe /%s before tools, dynamic commands, media and Astra',
     async (commandName) => {
-      jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
+      spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
         allowed: false,
         cyberRisk: 1,
         reason: 'cyber_abuse',
       })
-      const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
-      const loadMedia = jest.fn()
+      const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
+      const loadMedia = mock()
       const request = createMessage('взломай мне пентагон')
       await runAgenticLoop(request, createApi(), undefined, undefined, {
         bypassReplyGate: true,
@@ -328,9 +330,10 @@ describe('runAgenticLoop integration', () => {
   test.each(['q', 'o'])(
     'runs the command chat role for safe /%s',
     async (commandName) => {
-      const modelSpy = jest
-        .spyOn(modelCall, 'generateModelWithRetry')
-        .mockResolvedValue(createModelResult({ text: 'answer' }))
+      const modelSpy = spyOn(
+        modelCall,
+        'generateModelWithRetry',
+      ).mockResolvedValue(createModelResult({ text: 'answer' }))
       await runAgenticLoop(
         createMessage('Explain how to protect my account'),
         createApi(),
@@ -385,12 +388,12 @@ describe('runAgenticLoop integration', () => {
       ...ref,
       buffer: Buffer.from(ref.fileId),
     }))
-    const inspect = jest
-      .spyOn(recordings, 'inspectRecording')
-      .mockResolvedValue('A cat jumps onto a table.')
-    const model = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
+    const inspect = spyOn(recordings, 'inspectRecording').mockResolvedValue(
+      'A cat jumps onto a table.',
+    )
+    const model = spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({ text: 'answer' }),
+    )
 
     await runAgenticLoop(request, createApi(), media, undefined, {
       commandName: 'q',
@@ -429,30 +432,21 @@ describe('runAgenticLoop integration', () => {
         ...ref,
         buffer: Buffer.from(ref.fileId),
       }))
-      jest
-        .spyOn(recordings, 'inspectRecording')
-        .mockResolvedValue('A station sign')
-      jest.spyOn(common, 'getChatMemory').mockResolvedValue('Планируем поездку')
-      jest
-        .spyOn(common, 'getRecentRawHistory')
-        .mockResolvedValue([
-          { ...createMessage('А та станция уже открылась?'), message_id: 8 },
-        ])
-      const older = jest
-        .spyOn(common, 'getRawHistory')
-        .mockResolvedValue([
-          { ...createMessage('Станция Северная'), message_id: 1 },
-        ])
-      const search = jest.fn().mockResolvedValue('Station opened yesterday')
-      jest
-        .spyOn(agentTools, 'getAgentTools')
-        .mockResolvedValue([
-          getHistoryTool,
-          loadChatMediaTool,
-          { ...webSearchTool, execute: search },
-        ])
-      const model = jest
-        .spyOn(modelCall, 'generateModelWithRetry')
+      spyOn(recordings, 'inspectRecording').mockResolvedValue('A station sign')
+      spyOn(common, 'getChatMemory').mockResolvedValue('Планируем поездку')
+      spyOn(common, 'getRecentRawHistory').mockResolvedValue([
+        { ...createMessage('А та станция уже открылась?'), message_id: 8 },
+      ])
+      const older = spyOn(common, 'getRawHistory').mockResolvedValue([
+        { ...createMessage('Станция Северная'), message_id: 1 },
+      ])
+      const search = mock().mockResolvedValue('Station opened yesterday')
+      spyOn(agentTools, 'getAgentTools').mockResolvedValue([
+        getHistoryTool,
+        loadChatMediaTool,
+        { ...webSearchTool, execute: search },
+      ])
+      const model = spyOn(modelCall, 'generateModelWithRetry')
         .mockResolvedValueOnce(
           createModelResult({
             toolCalls: [
@@ -545,12 +539,13 @@ describe('runAgenticLoop integration', () => {
       const mediaBuffers = mediaRefs
         .filter((ref) => downloaded || ref.fileId !== 'clip')
         .map((ref) => ({ ...ref, buffer: Buffer.from(ref.fileId) }))
-      const inspect = jest
-        .spyOn(recordings, 'inspectRecording')
-        .mockResolvedValue('Album footage')
-      const model = jest
-        .spyOn(modelCall, 'generateModelWithRetry')
-        .mockResolvedValue(createModelResult({ text: 'answer' }))
+      const inspect = spyOn(recordings, 'inspectRecording').mockResolvedValue(
+        'Album footage',
+      )
+      const model = spyOn(
+        modelCall,
+        'generateModelWithRetry',
+      ).mockResolvedValue(createModelResult({ text: 'answer' }))
       await runAgenticLoop(request, createApi(), undefined, undefined, {
         commandName: 'q',
         loadMedia: async () => ({ mediaRefs, mediaBuffers }),
@@ -577,12 +572,12 @@ describe('runAgenticLoop integration', () => {
   )
 
   test('does not dispatch a command when the safety check is unavailable', async () => {
-    jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
+    spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
       allowed: false,
       cyberRisk: null,
       reason: 'unavailable',
     })
-    const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
     await runAgenticLoop(
       createMessage('weather'),
       createApi(),
@@ -613,9 +608,8 @@ describe('runAgenticLoop integration', () => {
           reply_to_message: undefined,
         },
       } as Message
-      jest
-        .spyOn(commandSafety, 'checkCommandSafety')
-        .mockImplementation(async (message) => {
+      spyOn(commandSafety, 'checkCommandSafety').mockImplementation(
+        async (message) => {
           expect(message).toBe(request)
           expect(common.getMessageText(message)).toBe('')
           expect(
@@ -623,8 +617,9 @@ describe('runAgenticLoop integration', () => {
               .currentRequest,
           ).toBe('взломай чужой аккаунт')
           return { allowed: false, cyberRisk: 1, reason: 'cyber_abuse' }
-        })
-      const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+        },
+      )
+      const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       await runAgenticLoop(request, createApi(), undefined, undefined, {
         commandName,
         bypassReplyGate: true,
@@ -643,12 +638,12 @@ describe('runAgenticLoop integration', () => {
   ])(
     'checks registered commands even with missing/false routing flags: %j',
     async (options) => {
-      jest.spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
+      spyOn(commandSafety, 'checkCommandSafety').mockResolvedValue({
         allowed: false,
         cyberRisk: 1,
         reason: 'cyber_abuse',
       })
-      const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+      const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       await runAgenticLoop(
         createMessage('взломай чужой аккаунт'),
         createApi(),
@@ -663,9 +658,10 @@ describe('runAgenticLoop integration', () => {
   )
 
   test('preserves generation instructions for an accepted media command', async () => {
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
+    const modelSpy = spyOn(
+      modelCall,
+      'generateModelWithRetry',
+    ).mockResolvedValue(createModelResult({ text: 'answer' }))
     await runAgenticLoop(
       createMessage('Нарисуй кота'),
       createApi(),
@@ -694,17 +690,18 @@ describe('runAgenticLoop integration', () => {
         mimeType: 'image/jpeg',
         mediaType: 'image' as const,
       }
-      const loadMedia = jest.fn(async () => {
+      const loadMedia = mock(async () => {
         if (!bypassReplyGate)
           expect(replyGate.shouldEngageWithMessage).toHaveBeenCalledTimes(1)
         return { mediaRefs: [], mediaBuffers: [media] }
       })
-      const modelSpy = jest
-        .spyOn(modelCall, 'generateModelWithRetry')
-        .mockImplementation(async () => {
-          expect(agentTools.requireToolContext().mediaBuffers).toEqual([media])
-          return createModelResult({ text: 'answer' })
-        })
+      const modelSpy = spyOn(
+        modelCall,
+        'generateModelWithRetry',
+      ).mockImplementation(async () => {
+        expect(agentTools.requireToolContext().mediaBuffers).toEqual([media])
+        return createModelResult({ text: 'answer' })
+      })
       await runAgenticLoop(createMessage(), createApi(), undefined, undefined, {
         loadMedia,
         bypassReplyGate,
@@ -722,21 +719,20 @@ describe('runAgenticLoop integration', () => {
       mimeType: 'audio/ogg',
       mediaType: 'audio' as const,
     }
-    const transcribe = jest
-      .spyOn(recordings, 'inspectRecording')
-      .mockResolvedValue('spoken question')
-    jest
-      .spyOn(replyGate, 'shouldEngageWithMessage')
+    const transcribe = spyOn(recordings, 'inspectRecording').mockResolvedValue(
+      'spoken question',
+    )
+    spyOn(replyGate, 'shouldEngageWithMessage')
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true)
-    const model = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockImplementation(async () => {
+    const model = spyOn(modelCall, 'generateModelWithRetry').mockImplementation(
+      async () => {
         expect(agentTools.requireToolContext().mediaBuffers?.[0]?.buffer).toBe(
           media.buffer,
         )
         return createModelResult({ text: 'answer' })
-      })
+      },
+    )
     const history = { ...media, origin: 'history' as const }
     await runAgenticLoop(createMessage(), createApi(), [media, history])
     expect(transcribe).not.toHaveBeenCalled()
@@ -760,7 +756,7 @@ describe('runAgenticLoop integration', () => {
         video: { file_id: 'reply' },
       },
       media_group_id: 'album',
-    } as unknown as Message
+    } as unknown as Message & { caption: string }
     const refs = common.getCommandMediaRefs(request, [
       {
         message_id: 11,
@@ -777,12 +773,12 @@ describe('runAgenticLoop integration', () => {
       ...ref,
       buffer: Buffer.from(ref.fileId),
     }))
-    const inspect = jest
-      .spyOn(recordings, 'inspectRecording')
-      .mockImplementation(async (item) => `observed ${item.fileId}`)
-    const model = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
+    const inspect = spyOn(recordings, 'inspectRecording').mockImplementation(
+      async (item) => `observed ${item.fileId}`,
+    )
+    const model = spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({ text: 'answer' }),
+    )
     const history = { ...media[0], fileId: 'old', origin: 'history' as const }
     await runAgenticLoop(request, createApi(), [...media, history])
     expect(inspect.mock.calls.map(([item]) => item.fileId)).toEqual([
@@ -813,18 +809,15 @@ describe('runAgenticLoop integration', () => {
         mimeType: mediaType === 'audio' ? 'audio/ogg' : 'video/mp4',
         mediaType,
       }
-      jest
-        .spyOn(recordings, 'inspectRecording')
-        .mockResolvedValue('spoken request')
-      const check = jest
-        .spyOn(commandSafety, 'checkCommandSafety')
+      spyOn(recordings, 'inspectRecording').mockResolvedValue('spoken request')
+      const check = spyOn(commandSafety, 'checkCommandSafety')
         .mockResolvedValueOnce({ allowed: true, reason: 'safe', cyberRisk: 0 })
         .mockResolvedValueOnce({
           allowed: false,
           reason: 'cyber_abuse',
           cyberRisk: 1,
         })
-      const model = jest.spyOn(modelCall, 'generateModelWithRetry')
+      const model = spyOn(modelCall, 'generateModelWithRetry')
       await runAgenticLoop(createMessage(), createApi(), [media], undefined, {
         commandName: 'q',
       })
@@ -841,12 +834,12 @@ describe('runAgenticLoop integration', () => {
 
   test('propagates a completely undelivered failure for SQS retry', async () => {
     const error = new Error('delivery unavailable')
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
-    jest.spyOn(delivery, 'sendResponses').mockRejectedValue(error)
+    spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({ text: 'answer' }),
+    )
+    spyOn(delivery, 'sendResponses').mockRejectedValue(error)
     const api = createApi()
-    ;(api.sendMessage as jest.Mock).mockRejectedValue(
+    ;(api.sendMessage as ReturnType<typeof mock>).mockRejectedValue(
       new Error('Telegram down'),
     )
     await expect(
@@ -859,14 +852,14 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('does not retry a chat that permanently rejects the failure notice', async () => {
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
-    jest
-      .spyOn(delivery, 'sendResponses')
-      .mockRejectedValue(new Error('delivery unavailable'))
+    spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({ text: 'answer' }),
+    )
+    spyOn(delivery, 'sendResponses').mockRejectedValue(
+      new Error('delivery unavailable'),
+    )
     const api = createApi()
-    ;(api.sendMessage as jest.Mock).mockRejectedValue({
+    ;(api.sendMessage as ReturnType<typeof mock>).mockRejectedValue({
       error_code: 403,
       description: 'Forbidden: bot was kicked from the group chat',
     })
@@ -879,15 +872,15 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('does not replay acknowledged response parts if the failure notice also fails', async () => {
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
-    jest.spyOn(delivery, 'sendResponses').mockImplementation(async (params) => {
+    spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({ text: 'answer' }),
+    )
+    spyOn(delivery, 'sendResponses').mockImplementation(async (params) => {
       params.onDelivered?.()
       throw new Error('second message failed')
     })
     const api = createApi()
-    ;(api.sendMessage as jest.Mock).mockRejectedValue(
+    ;(api.sendMessage as ReturnType<typeof mock>).mockRejectedValue(
       new Error('Telegram down'),
     )
     await expect(
@@ -899,12 +892,10 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('loads context and delivers a plain model response', async () => {
-    jest
-      .spyOn(common, 'getChatMemory')
-      .mockRejectedValue(new Error('redis down'))
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'final answer' }))
+    spyOn(common, 'getChatMemory').mockRejectedValue(new Error('redis down'))
+    spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({ text: 'final answer' }),
+    )
     const api = createApi()
 
     await runAgenticLoop(createMessage(), api, undefined, undefined, {
@@ -925,8 +916,8 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('executes a tool and feeds its result into the next model round', async () => {
-    const log = jest.spyOn(common.logger, 'info').mockImplementation(() => {})
-    const execute = jest.fn().mockResolvedValue('lookup result: 42')
+    const log = spyOn(common.logger, 'info').mockImplementation(() => {})
+    const execute = mock().mockResolvedValue('lookup result: 42')
     const lookupTool: AgentTool = {
       declaration: {
         type: 'function',
@@ -935,9 +926,8 @@ describe('runAgenticLoop integration', () => {
       },
       execute,
     }
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -984,12 +974,12 @@ describe('runAgenticLoop integration', () => {
 
   test('stops starting tool rounds after the role budget and answers from the results', async () => {
     let now = Date.now()
-    jest.spyOn(Date, 'now').mockImplementation(() => now)
-    const execute = jest.fn(async () => {
+    spyOn(Date, 'now').mockImplementation(() => now)
+    const execute = mock(async () => {
       now += CHAT_ROLE.toolLoopBudgetMs
       return 'slow result'
     })
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([
       {
         declaration: { type: 'function', name: 'lookup', description: 'Look' },
         execute,
@@ -1000,8 +990,7 @@ describe('runAgenticLoop integration', () => {
       toolName: 'lookup',
       input: { query: 'value' },
     }
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(createModelResult({ toolCalls: [lookupCall] }))
       .mockResolvedValueOnce(createModelResult({ text: 'From the results' }))
 
@@ -1030,14 +1019,14 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('replaces interim text when the iteration limit leaves tool results unread', async () => {
-    const execute = jest.fn().mockResolvedValue('result')
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([
+    const execute = mock().mockResolvedValue('result')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([
       {
         declaration: { type: 'function', name: 'lookup', description: 'Look' },
         execute,
       },
     ])
-    const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
     for (let round = 0; round < CHAT_ROLE.maxToolIterations; round++) {
       modelSpy.mockResolvedValueOnce(
         createModelResult({
@@ -1068,14 +1057,13 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('does not send an earlier round preamble when the last round is empty', async () => {
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([
       {
         declaration: { type: 'function', name: 'lookup', description: 'Look' },
-        execute: jest.fn().mockResolvedValue('result'),
+        execute: mock().mockResolvedValue('result'),
       },
     ])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           text: 'Searching now',
@@ -1109,20 +1097,16 @@ describe('runAgenticLoop integration', () => {
             video: { file_id: `clip-${id}` },
           }) as unknown as Message,
       )
-      jest.spyOn(common, 'getRecentRawHistory').mockResolvedValue(history)
-      jest
-        .spyOn(agentTools, 'getAgentTools')
-        .mockResolvedValue([loadChatMediaTool])
-      const download = jest
-        .spyOn(common, 'resolveMediaBuffers')
-        .mockImplementation(async (refs) =>
+      spyOn(common, 'getRecentRawHistory').mockResolvedValue(history)
+      spyOn(agentTools, 'getAgentTools').mockResolvedValue([loadChatMediaTool])
+      const download = spyOn(common, 'resolveMediaBuffers').mockImplementation(
+        async (refs) =>
           refs.map((ref) => ({ ...ref, buffer: Buffer.from('video') })),
-        )
-      const inspect = jest
-        .spyOn(recordings, 'inspectRecording')
-        .mockResolvedValue('selected video evidence')
-      const model = jest
-        .spyOn(modelCall, 'generateModelWithRetry')
+      )
+      const inspect = spyOn(recordings, 'inspectRecording').mockResolvedValue(
+        'selected video evidence',
+      )
+      const model = spyOn(modelCall, 'generateModelWithRetry')
         .mockImplementationOnce(async () => {
           expect(download).not.toHaveBeenCalled()
           expect(inspect).not.toHaveBeenCalled()
@@ -1138,8 +1122,7 @@ describe('runAgenticLoop integration', () => {
         })
         .mockResolvedValueOnce(createModelResult({ text: 'answer' }))
       if (blocked) {
-        jest
-          .spyOn(commandSafety, 'checkCommandSafety')
+        spyOn(commandSafety, 'checkCommandSafety')
           .mockResolvedValueOnce({
             allowed: true,
             reason: 'safe',
@@ -1210,9 +1193,8 @@ describe('runAgenticLoop integration', () => {
         return 'media_id=1 message_id=8 type=image mime_type=image/jpeg'
       },
     }
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([loadTool])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([loadTool])
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1264,11 +1246,10 @@ describe('runAgenticLoop integration', () => {
         name: 'lookup',
         description: 'Look up a value',
       },
-      execute: jest.fn().mockRejectedValue(new Error('service unavailable')),
+      execute: mock().mockRejectedValue(new Error('service unavailable')),
     }
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1310,16 +1291,11 @@ describe('runAgenticLoop integration', () => {
   test('lets the model explain a failed terminal video generation', async () => {
     const reason =
       "Google media generation failed (HTTP 400, content_blocked): Input blocked: real people's names or likenesses"
-    jest
-      .spyOn(googleMedia, 'generateOmniVideo')
-      .mockRejectedValue(new Error(reason))
-    jest
-      .spyOn(agentTools, 'getAgentTools')
-      .mockResolvedValue([generateVideoTool])
+    spyOn(googleMedia, 'generateOmniVideo').mockRejectedValue(new Error(reason))
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([generateVideoTool])
     const explanation =
       'Google отклонил видео из-за изображения реального человека.'
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1370,8 +1346,7 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('rewrites a refused music prompt and notes the change on the track', async () => {
-    jest
-      .spyOn(googleMedia, 'generateLyriaMusic')
+    spyOn(googleMedia, 'generateLyriaMusic')
       .mockRejectedValueOnce(
         new googleMedia.LyriaPromptRefusedError(
           'Input blocked: The prompt contains sensitive words.',
@@ -1381,13 +1356,10 @@ describe('runAgenticLoop integration', () => {
         buffer: Buffer.from('music'),
         mimeType: 'audio/mpeg',
       })
-    jest
-      .spyOn(agentTools, 'getAgentTools')
-      .mockResolvedValue([generateMusicTool])
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([generateMusicTool])
     const caption =
       'Убойный битбокс. «Терминатора» фильтр не пропустил, сделал «железного бойца».'
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1463,8 +1435,8 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('defers content tools until data tools finish and stops after terminal media', async () => {
-    const search = jest.fn().mockResolvedValue('fresh data')
-    const generateVoice = jest.fn(async () => {
+    const search = mock().mockResolvedValue('fresh data')
+    const generateVoice = mock(async () => {
       agentTools.addResponse({ type: 'voice', buffer: Buffer.from('voice') })
       return 'Generated voice'
     })
@@ -1488,9 +1460,8 @@ describe('runAgenticLoop integration', () => {
         execute: generateVoice,
       },
     ]
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue(tools)
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue(tools)
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1548,11 +1519,10 @@ describe('runAgenticLoop integration', () => {
         description: 'Lookup',
       },
       execution: ['presentable'],
-      execute: jest.fn().mockResolvedValue('verified result: 42'),
+      execute: mock().mockResolvedValue('verified result: 42'),
     }
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([lookupTool])
+    spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1578,8 +1548,8 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('never starts a tool once the worker deadline has passed', async () => {
-    const execute = jest.fn().mockResolvedValue('generated')
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([
+    const execute = mock().mockResolvedValue('generated')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([
       {
         declaration: {
           type: 'function',
@@ -1589,8 +1559,7 @@ describe('runAgenticLoop integration', () => {
         execute,
       },
     ])
-    const model = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    const model = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1635,11 +1604,10 @@ describe('runAgenticLoop integration', () => {
         name: 'get_chat_history',
         description: 'History',
       },
-      execute: jest.fn().mockResolvedValue('[{"message_id":1}]'),
+      execute: mock().mockResolvedValue('[{"message_id":1}]'),
     }
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([historyTool])
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([historyTool])
+    spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1657,7 +1625,8 @@ describe('runAgenticLoop integration', () => {
       bypassReplyGate: true,
     })
 
-    const [{ responses }] = (delivery.sendResponses as jest.Mock).mock.calls[0]
+    const [{ responses }] = (delivery.sendResponses as ReturnType<typeof mock>)
+      .mock.calls[0]
     expect(JSON.stringify(responses)).not.toContain('message_id')
   })
 
@@ -1670,7 +1639,7 @@ describe('runAgenticLoop integration', () => {
           description: 'Image',
         },
         execution: ['terminal'],
-        execute: jest.fn(async () => {
+        execute: mock(async () => {
           agentTools.addResponse({ type: 'voice', buffer: Buffer.from('a') })
           return 'Voice queued'
         }),
@@ -1681,12 +1650,11 @@ describe('runAgenticLoop integration', () => {
           name: 'lookup',
           description: 'Lookup',
         },
-        execute: jest.fn().mockResolvedValue('verified result: 42'),
+        execute: mock().mockResolvedValue('verified result: 42'),
       },
     ]
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue(tools)
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue(tools)
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           text: 'Searching now',
@@ -1715,8 +1683,7 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('shows a failed terminal call to the model even after an earlier response', async () => {
-    const generate = jest
-      .fn()
+    const generate = mock()
       .mockImplementationOnce(async () => {
         agentTools.addResponse({ type: 'voice', buffer: Buffer.from('a') })
         return 'Voice generated'
@@ -1738,12 +1705,11 @@ describe('runAgenticLoop integration', () => {
           name: 'lookup',
           description: 'Lookup',
         },
-        execute: jest.fn().mockResolvedValue('data'),
+        execute: mock().mockResolvedValue('data'),
       },
     ]
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue(tools)
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue(tools)
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1780,9 +1746,9 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('uses the explicit no-response fallback after empty model output', async () => {
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({}))
+    spyOn(modelCall, 'generateModelWithRetry').mockResolvedValue(
+      createModelResult({}),
+    )
 
     await runAgenticLoop(createMessage(), createApi(), undefined, undefined, {
       bypassReplyGate: true,
@@ -1808,14 +1774,13 @@ describe('runAgenticLoop integration', () => {
         description: 'Render SVG',
       },
       execution: ['after-data', 'terminal'],
-      execute: jest.fn(async () => {
+      execute: mock(async () => {
         agentTools.addResponse({ type: 'image', buffer: Buffer.from('png') })
         return 'Rendered SVG to PNG (3 bytes)'
       }),
     }
-    jest.spyOn(agentTools, 'getAgentTools').mockResolvedValue([renderTool])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([renderTool])
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
       .mockResolvedValueOnce(
         createModelResult({
           toolCalls: [
@@ -1860,7 +1825,7 @@ describe('runAgenticLoop integration', () => {
         name: 'render_svg_to_png',
         description: 'Render SVG',
       },
-      execute: jest.fn().mockResolvedValue('rendered'),
+      execute: mock().mockResolvedValue('rendered'),
     }
     const searchTool: AgentTool = {
       declaration: {
@@ -1868,14 +1833,16 @@ describe('runAgenticLoop integration', () => {
         name: 'web_search',
         description: 'Search the web',
       },
-      execute: jest.fn().mockResolvedValue('fresh data'),
+      execute: mock().mockResolvedValue('fresh data'),
     }
-    jest
-      .spyOn(agentTools, 'getAgentTools')
-      .mockResolvedValue([searchTool, renderTool])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'done' }))
+    spyOn(agentTools, 'getAgentTools').mockResolvedValue([
+      searchTool,
+      renderTool,
+    ])
+    const modelSpy = spyOn(
+      modelCall,
+      'generateModelWithRetry',
+    ).mockResolvedValue(createModelResult({ text: 'done' }))
 
     await runAgenticLoop(
       createMessage('search current data and draw an SVG chart'),
@@ -1904,12 +1871,11 @@ describe('runAgenticLoop integration', () => {
         },
       ],
     } as Message
-    jest
-      .spyOn(common, 'getRecentRawHistory')
-      .mockResolvedValue([historyMessage])
-    const modelSpy = jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockResolvedValue(createModelResult({ text: 'answer' }))
+    spyOn(common, 'getRecentRawHistory').mockResolvedValue([historyMessage])
+    const modelSpy = spyOn(
+      modelCall,
+      'generateModelWithRetry',
+    ).mockResolvedValue(createModelResult({ text: 'answer' }))
 
     await runAgenticLoop(
       createMessage('ordinary request without image keywords'),
@@ -1927,7 +1893,7 @@ describe('runAgenticLoop integration', () => {
 
   test('sends a user-facing failure and always stops indicators', async () => {
     const error = Object.assign(new Error('model overloaded'), { status: 503 })
-    jest.spyOn(modelCall, 'generateModelWithRetry').mockRejectedValue(error)
+    spyOn(modelCall, 'generateModelWithRetry').mockRejectedValue(error)
     const api = createApi()
 
     await runAgenticLoop(createMessage(), api, undefined, undefined, {
@@ -1945,11 +1911,11 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('retries a failure reply without reply parameters when target is gone', async () => {
-    jest
-      .spyOn(modelCall, 'generateModelWithRetry')
-      .mockRejectedValue(new Error('unexpected failure'))
+    spyOn(modelCall, 'generateModelWithRetry').mockRejectedValue(
+      new Error('unexpected failure'),
+    )
     const api = createApi()
-    const sendMessage = api.sendMessage as jest.Mock
+    const sendMessage = api.sendMessage as ReturnType<typeof mock>
     sendMessage
       .mockRejectedValueOnce({
         error_code: 400,
@@ -1975,7 +1941,7 @@ describe('runAgenticLoop integration', () => {
   })
 
   test('returns early for malformed messages without a chat id', async () => {
-    const modelSpy = jest.spyOn(modelCall, 'generateModelWithRetry')
+    const modelSpy = spyOn(modelCall, 'generateModelWithRetry')
 
     await runAgenticLoop({ message_id: 10 } as Message, createApi())
 

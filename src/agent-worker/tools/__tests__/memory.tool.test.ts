@@ -1,10 +1,12 @@
+import { spyOn } from 'bun:test'
+
 import type { Message } from 'grammy/types'
 
-import * as common from '@tg-bot/common'
 import { runWithToolContext, setToolChatMemory } from '../context'
 import { updateMemoryTool } from '../memory.tool'
+import * as common from '@tg-bot/common'
 
-const setChatMemorySpy = jest.spyOn(common, 'setChatMemory')
+const setChatMemorySpy = spyOn(common, 'setChatMemory')
 
 describe('updateMemoryTool', () => {
   beforeEach(() => {
@@ -30,9 +32,9 @@ describe('updateMemoryTool', () => {
 
   test('rejects an update built on memory that changed since the model read it', async () => {
     setChatMemorySpy.mockResolvedValue(true)
-    const getChatMemorySpy = jest
-      .spyOn(common, 'getChatMemory')
-      .mockResolvedValue('- Alice likes tea')
+    const getChatMemorySpy = spyOn(common, 'getChatMemory').mockResolvedValue(
+      '- Alice likes tea',
+    )
     const message = {
       message_id: 1,
       chat: { id: 777, type: 'group' },
