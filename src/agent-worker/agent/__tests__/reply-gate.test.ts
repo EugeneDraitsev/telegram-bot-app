@@ -199,6 +199,24 @@ describe('shouldEngageWithMessage', () => {
     )
   })
 
+  test('keeps earlier requests separate from the current message on both attempts', async () => {
+    mockGenerateText.mockRejectedValueOnce(new Error('timeout'))
+    const recentHistory = 'Alice: @testbot, сколько времени?'
+    await shouldEngageWithMessage({
+      message: { chat: { id: 777, type: 'group' } } as Message,
+      textContent: 'спасибо',
+      hasMedia: false,
+      recentHistory,
+    })
+    expect(mockGenerateText).toHaveBeenCalledTimes(2)
+    for (const [call] of mockGenerateText.mock.calls) {
+      expect(call.system).not.toContain(recentHistory)
+      expect(call.system).toContain('An earlier address alone')
+      expect(call.prompt).toContain(recentHistory)
+      expect(call.prompt).toContain('Current message: спасибо')
+    }
+  })
+
   test('uses the fallback model after a timeout', async () => {
     mockGenerateText
       .mockRejectedValueOnce(new Error('timeout'))

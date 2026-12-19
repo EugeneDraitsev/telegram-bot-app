@@ -71,7 +71,7 @@ describe('handleMessageWithAgent', () => {
     expect(isResolved).toBe(true)
   })
 
-  test('strips command text and bypasses reply gate for explicit command jobs', async () => {
+  test('strips command text and sends only the command name and message', async () => {
     const enqueueSpy = spyOn(common, 'enqueueAgentWorker').mockResolvedValue(
       {} as Awaited<ReturnType<typeof common.enqueueAgentWorker>>,
     )
@@ -82,22 +82,12 @@ describe('handleMessageWithAgent', () => {
       text: '/q explain this',
     } as Message
 
-    await handleMessageWithAgent(message, {
-      bypassReplyGate: true,
-      stripCommand: true,
-      commandName: 'q',
-    })
+    await handleMessageWithAgent(message, 'q')
 
-    expect(enqueueSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        bypassReplyGate: true,
-        commandName: 'q',
-        message: expect.objectContaining({
-          message_id: 10,
-          text: 'explain this',
-        }),
-      }),
-    )
+    expect(enqueueSpy).toHaveBeenCalledWith({
+      commandName: 'q',
+      message: { ...message, text: 'explain this' },
+    })
   })
 
   test('propagates enqueue failures so Telegram can retry the update', async () => {

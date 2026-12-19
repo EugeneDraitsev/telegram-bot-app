@@ -9,9 +9,8 @@ import {
   LyriaPromptRefusedError,
   prepareLyriaMedia,
 } from '../services/google-media'
-import type { AgentTool } from '../types'
+import type { AgentResponse, ReplyTool } from '../types'
 import {
-  addResponse,
   claimGeneratedMedia,
   releaseGeneratedMedia,
   requireToolContext,
@@ -83,7 +82,7 @@ async function generateWithFallback(prompt: string, media: MediaBuffer[]) {
   }
 }
 
-export const generateMusicTool: AgentTool = {
+export const generateMusicTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   timeoutMs: LYRIA_TOOL_TIMEOUT_MS,
   declaration: {
@@ -146,20 +145,25 @@ export const generateMusicTool: AgentTool = {
         throw new Error(getRefusalInstruction(error.reason))
       }
 
-      addResponse({
-        type: 'audio',
-        buffer: result.buffer,
-        mimeType: result.mimeType,
-        fileName: isPro ? 'lyria-song.mp3' : 'lyria-clip.mp3',
-        title,
-        caption,
-        delivery: isPro ? 'audio' : 'voice',
-      })
+      const responses: AgentResponse[] = [
+        {
+          type: 'audio',
+          buffer: result.buffer,
+          mimeType: result.mimeType,
+          fileName: isPro ? 'lyria-song.mp3' : 'lyria-clip.mp3',
+          title,
+          caption,
+          delivery: isPro ? 'audio' : 'voice',
+        },
+      ]
       if (args.includeLyrics === true && result.text) {
-        addResponse({ type: 'text', text: result.text.slice(0, 3_800) })
+        responses.push({ type: 'text', text: result.text.slice(0, 3_800) })
       }
 
-      return title ? `Generated track: ${title}` : 'Generated track'
+      return {
+        result: title ? `Generated track: ${title}` : 'Generated track',
+        responses,
+      }
     } catch (error) {
       throw new Error(`Error generating music: ${getErrorMessage(error)}`)
     }

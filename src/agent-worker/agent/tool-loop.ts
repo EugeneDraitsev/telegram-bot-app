@@ -1,21 +1,27 @@
 import type { ModelMessage, ToolSet } from 'ai'
 
 import {
-  getCollectedResponses,
   getToolMetricAttribution,
   type RegisteredToolMedia,
   runWithToolCallContext,
   takePendingModelInspectionMedia,
 } from '../tools'
-import type { AgentTool, AgentToolExecutionPolicy } from '../types'
+import type {
+  AgentResponse,
+  AgentTool,
+  AgentToolExecutionPolicy,
+} from '../types'
 import { MAX_SERIAL_TOOL_CALLS_PER_ROUND, TOOL_CALL_TIMEOUT_MS } from './config'
 import { generateModelWithRetry, type ModelCallResult } from './model-call'
 import type { ChatRole, ModelChoice } from './models'
 import { extractErrorInfo, withTimeout } from './utils'
 import type { MetricStatus } from '@tg-bot/common'
-import { cleanModelMessage, logger, recordMetric } from '@tg-bot/common'
+import { logger, recordMetric } from '@tg-bot/common'
 
-const TOOL_RESULT_FALLBACK_MAX_CHARS = 3_500
+export interface ToolLoopResult {
+  finalText: string
+  toolResults: ToolExecutionResult[]
+}
 
 export type ExecutableFunctionCall = {
   toolCallId: string
@@ -27,6 +33,7 @@ export type ToolExecutionResult = {
   name: string
   result: string
   status: MetricStatus
+  responses?: AgentResponse[]
 }
 
 function hasExecutionPolicy(
@@ -67,33 +74,6 @@ export function getExecutableFunctionCalls(
     }))
 }
 
-/**
- * Salvages an answer when the model wrote none. Only tools whose output is
- * already user-facing prose qualify; raw history, media ids or memory dumps
- * must never reach the chat.
- */
-export function extractFallbackTextFromToolResults(
-  toolResults: Array<Pick<ToolExecutionResult, 'name' | 'result' | 'status'>>,
-  toolByName: Map<string, AgentTool>,
-): string {
-  const successfulResults = toolResults
-    .filter(
-      (result) =>
-        result.status === 'success' &&
-        hasExecutionPolicy(result, toolByName, 'presentable'),
-    )
-    .map(({ result }) => result.trim())
-    .filter(Boolean)
-
-  if (!successfulResults.length) {
-    return ''
-  }
-
-  return cleanModelMessage(successfulResults.join('\n\n'))
-    .slice(0, TOOL_RESULT_FALLBACK_MAX_CHARS)
-    .trim()
-}
-
 async function executeToolCall(
   toolCall: ExecutableFunctionCall,
   toolByName: Map<string, AgentTool>,
@@ -128,9 +108,9 @@ async function executeToolCall(
       tool.timeoutMs ?? TOOL_CALL_TIMEOUT_MS,
       workerDeadline - Date.now(),
     )
-    // Never start a tool (and its paid side effects) that cannot finish.
+    // Do not start paid work once the worker budget has expired.
     if (timeout <= 0) throw new ToolCallTimeoutError(0)
-    const result = await withTimeout(
+    const output = await withTimeout(
       runWithToolCallContext(
         { tool: name, toolCallId: toolCall.toolCallId, callerModel: model },
         () => tool.execute(args),
@@ -139,6 +119,11 @@ async function executeToolCall(
       new ToolCallTimeoutError(timeout),
     )
 
+    // A timed-out promise may still settle. Only accept responses that won the race.
+    const { result, responses } =
+      typeof output === 'string'
+        ? { result: output, responses: undefined }
+        : output
     const durationMs = Date.now() - toolStart
     logger.info({ ...logContext, durationMs, result }, 'tool.done')
     await recordMetric({
@@ -151,7 +136,7 @@ async function executeToolCall(
       status: 'success',
       timestamp: Date.now(),
     })
-    return { name, result, status: 'success' }
+    return { name, result, responses, status: 'success' }
   } catch (error) {
     const durationMs = Date.now() - toolStart
     const errorMsg = error instanceof Error ? error.message : String(error)
@@ -244,9 +229,7 @@ export async function runToolLoop(
   ) => Promise<ModelMessage | undefined>,
   /** Epoch ms by which every model and tool call must stop. */
   workerDeadline = Number.POSITIVE_INFINITY,
-): Promise<
-  { finalText: string; toolResults: ToolExecutionResult[] } | undefined
-> {
+): Promise<ToolLoopResult | undefined> {
   let finalText = ''
   const toolResults: ToolExecutionResult[] = []
   const deadline = Date.now() + role.toolLoopBudgetMs
@@ -287,10 +270,7 @@ export async function runToolLoop(
         },
       )
     } catch (error) {
-      if (
-        iteration > 0 &&
-        (toolResults.length || getCollectedResponses().length)
-      ) {
+      if (toolResults.length) {
         logger.warn(
           {
             chatId,
@@ -328,10 +308,11 @@ export async function runToolLoop(
       },
       'loop.model_response',
     )
-    // Only the latest round speaks for the loop: earlier text is interim
-    // ("searching now...") and must not become the answer.
-    finalText = response.text.trim()
-    if (functionCalls.length === 0) break
+    // Text alongside tool calls is interim, even if the next model call fails.
+    if (functionCalls.length === 0) {
+      finalText = response.text.trim()
+      break
+    }
 
     // If a round has both data-gathering and content-creating tools, defer
     // content tools so they run after data is available in the next iteration.
@@ -365,13 +346,9 @@ export async function runToolLoop(
       activeChoice.label,
       workerDeadline,
     )
-    toolResults.push(
-      ...executionResults.map(({ name, result, status }) => ({
-        name,
-        result,
-        status,
-      })),
-    )
+    for (const { name, result, status, responses } of executionResults) {
+      toolResults.push({ name, result, status, responses })
+    }
 
     const functionResponses = [
       ...executionResults.map((result) =>
@@ -395,7 +372,7 @@ export async function runToolLoop(
     )
     if (
       allTerminalSucceeded &&
-      getCollectedResponses().length > 0 &&
+      executionResults.some((result) => result.responses?.length) &&
       !hasDeferred
     ) {
       logger.info(
@@ -434,7 +411,7 @@ export async function runToolLoop(
   // terminal-tool stop never leaves results unread.
   if (
     toolResultsUnread ||
-    (!finalText.trim() && getCollectedResponses().length === 0)
+    (!finalText && !toolResults.some((r) => r.responses?.length))
   ) {
     try {
       const finalizeResult = await generateModelWithRetry(

@@ -30,7 +30,8 @@
   tool execution.
 - `AGENT_COMMANDS` in `src/telegram-bot/agent/index.ts` is the source of truth
   for registered agent commands. They go to the agent worker with the command
-  stripped and the reply gate bypassed; do not duplicate the command list here.
+  stripped. Send only `message` and `commandName`. Derive the gate bypass from
+  the registered name. Older jobs can still carry `bypassReplyGate`.
   Registered agent commands must still pass the command cyber-safety check
   before dynamic execution, main response generation or tools.
 - Keep non-agent command names in `src/telegram-bot/reply-command-names.ts`.
@@ -56,9 +57,61 @@
 - `src/agent-worker/agent/models.ts` is the source of truth for every language
   model the agent calls, with its reasoning effort, fallback and timeout. Do
   not duplicate model names here or hardcode them anywhere else.
-- Reasoning effort reaches OpenAI and Anthropic; the Google provider drops it.
+- Reasoning effort reaches OpenAI and Anthropic. The Google provider drops it.
 - Media models (image, video, music, speech) are not roles. They live with
   their service, which owns their provider-specific fallbacks.
+
+## Agent Context and Tools
+- Share one history snapshot between the initial decision and response. The
+  activity queue can already contain newer messages. Include the whole request
+  second in the Redis range, then use the full Telegram id to exclude the
+  request and later messages before limiting the result. Apply the same rule
+  to history tools. Album lookup must still find later siblings.
+- The reply gate uses chat and global memory plus the last 10 message previews.
+  Earlier mentions give context only. Classify the current request. The main
+  model sees up to 40 previews. A matched dynamic command skips the gate.
+- Classify the stripped command, reply target and up to 10 earlier messages
+  before adding generation instructions to the model input. Recheck new
+  transcripts and video observations, including those from selected history.
+  Fail closed on classifier errors. Keep the original request, history and
+  tools out of refusal generation. Use `bun run eval:command-safety` only for
+  a live classification evaluation.
+- Data tools return a string. Reply tools return `{ result, responses }`.
+  Only `result` goes to the model. The loop accepts responses from successful
+  calls in call order. Never send directly from a tool or append replies to
+  shared request state. A timeout can leave the underlying call running.
+- Keep execution policies beside each tool. Defer `after-data` tools when a
+  round also gathers data. Run at most two `serial` calls per round. Reserve
+  delivery time when setting deadlines. Only `presentable` tool output can
+  replace a missing final answer. Never send interim text or raw history.
+
+## Agent Media
+- Keep request media lazy. Wait for albums and download files only after the
+  gate accepts an ordinary message or a command passes its initial check.
+  Bound metadata and streaming together. Check the 19 MiB cap before and
+  during transfer. Allow up to three downloads or inspections per batch.
+- `agent/media.ts` pairs each `MESSAGE_CONTEXT` with its `MEDIA` entries.
+  Preserve stable 1-based `media_id` values and original bytes for generation.
+  Tell the model which files were unavailable. Do not silently substitute one.
+- Keep history media as text markers until `load_chat_media` selects an exact
+  Telegram `message_id`. Show up to four selected images or video observations
+  per request. Never upload historical recordings automatically.
+- Treat forwarded recordings as quoted material, including in private chats.
+  Inspect video frames and audio with the recording service. Delete temporary
+  uploads in cleanup and keep the one-hour expiry as a fallback. Voice notes
+  have a separate transcription fallback.
+- For generation, omitted `mediaIds` select request media, `[]` means text only
+  and explicit IDs select exact inputs. Claim the shared generation slot before
+  paid work. Allow one generated result per request. Keep provider limits and
+  fallbacks in `src/agent-worker/services/`.
+- Use the video trimmer for long video inputs and animation reference frames.
+  Centre-crop Omni inputs to the requested aspect ratio to avoid copying black
+  bars. GIF edits from animations use the first and last frames. Keep the
+  timing fallback inside the original request deadline.
+- Delete only voices created for the current request, including on synthesis
+  failure. Preserve reusable voice IDs. Encode voice messages as Ogg/Opus
+  with the shared FFmpeg layer. Keep native Telegram media delivery and
+  document fallbacks in `agent/delivery.ts`.
 
 ## Reliability Rules
 - Webhook/incoming lambda must finish under 10 seconds.
@@ -71,3 +124,7 @@
   ACKs, never for worker completion.
 - SQS worker event mappings use `batchSize: 1` and partial batch responses.
 - Keep worker idempotency: SQS delivery is at least once.
+- Keep the agent deadline shorter than its Redis lease and the lease shorter
+  than queue visibility. Use the queue timeout if lease state is uncertain.
+  Keep retry backoff for ordinary failures. Once Telegram acknowledges any
+  part of a reply, never replay the whole response on a later delivery error.

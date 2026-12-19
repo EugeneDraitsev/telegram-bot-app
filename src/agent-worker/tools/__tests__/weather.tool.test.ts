@@ -2,7 +2,7 @@ import { spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { weatherTool } from '../weather.tool'
 import * as common from '@tg-bot/common'
 
@@ -37,10 +37,7 @@ const executeTool = (chatType: 'private' | 'supergroup') =>
   runWithToolContext(
     { chat: { id: 1, type: chatType }, message_id: 1 } as Message,
     undefined,
-    async () => {
-      const result = await weatherTool.execute({ location: ' Минск ' })
-      return { result, responses: getCollectedResponses() }
-    },
+    () => weatherTool.execute({ location: ' Минск ' }),
   )
 
 describe('weatherTool', () => {

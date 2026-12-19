@@ -1,6 +1,6 @@
 import type { Message } from 'grammy/types'
 
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { renderLatexTool } from '../render-latex.tool'
 
 const TEST_MESSAGE = {
@@ -9,10 +9,9 @@ const TEST_MESSAGE = {
 } as Message
 
 const executeTool = (args: Record<string, unknown>) =>
-  runWithToolContext(TEST_MESSAGE, undefined, async () => {
-    const result = await renderLatexTool.execute(args)
-    return { result, responses: getCollectedResponses() }
-  })
+  runWithToolContext(TEST_MESSAGE, undefined, () =>
+    renderLatexTool.execute(args),
+  )
 
 describe('renderLatexTool', () => {
   test('collects a Telegram rich math block response', async () => {

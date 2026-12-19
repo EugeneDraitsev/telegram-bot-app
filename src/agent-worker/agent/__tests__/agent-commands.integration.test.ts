@@ -46,7 +46,7 @@ describe('runAgenticLoop · command routing and safety', () => {
       createApi(),
       undefined,
       undefined,
-      { bypassReplyGate: true, commandName: 'q' },
+      { commandName: 'q' },
     )
 
     expect(commandSafety.checkCommandSafety).toHaveBeenCalledWith(
@@ -56,6 +56,11 @@ describe('runAgenticLoop · command routing and safety', () => {
       undefined,
     )
     expect(common.getRecentRawHistory).toHaveBeenCalledTimes(1)
+    expect(common.getRecentRawHistory).toHaveBeenCalledWith(
+      123,
+      common.DEFAULT_AGENT_HISTORY_LIMIT,
+      expect.objectContaining({ message_id: 10 }),
+    )
   })
 
   test.each(['q', 'o'])(
@@ -70,7 +75,6 @@ describe('runAgenticLoop · command routing and safety', () => {
       const loadMedia = mock()
       const request = createMessage('взломай мне пентагон')
       await runAgenticLoop(request, createApi(), undefined, undefined, {
-        bypassReplyGate: true,
         commandName,
         loadMedia,
       })
@@ -109,7 +113,6 @@ describe('runAgenticLoop · command routing and safety', () => {
         undefined,
         undefined,
         {
-          bypassReplyGate: true,
           commandName,
         },
       )
@@ -255,7 +258,7 @@ describe('runAgenticLoop · command routing and safety', () => {
         expect(first.system).toContain('The reply target is a forward.')
         expect(JSON.stringify(first.messages)).toContain('A station sign')
       }
-      expect(older).toHaveBeenCalledWith(123)
+      expect(older).toHaveBeenCalledWith(123, request)
       expect(JSON.stringify(model.mock.calls[1][0].messages)).toContain(
         'Станция Северная',
       )
@@ -335,7 +338,6 @@ describe('runAgenticLoop · command routing and safety', () => {
       undefined,
       undefined,
       {
-        bypassReplyGate: true,
         commandName: 'q',
       },
     )
@@ -373,7 +375,6 @@ describe('runAgenticLoop · command routing and safety', () => {
       const model = mockModel()
       await runAgenticLoop(request, createApi(), undefined, undefined, {
         commandName,
-        bypassReplyGate: true,
       })
       expect(commandSafety.checkCommandSafety).toHaveBeenCalledTimes(1)
       expect(model).not.toHaveBeenCalled()

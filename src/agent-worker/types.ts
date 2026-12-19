@@ -4,7 +4,7 @@ import type { Api } from 'grammy'
 /**
  * Types for Agent Worker.
  *
- * Tools collect responses and the agent loop delivers them at the end.
+ * Tools return responses and the agent loop delivers them at the end.
  * Tool declarations use the Interactions API format (type: 'function').
  */
 
@@ -126,9 +126,19 @@ export type AgentToolExecutionPolicy =
   | 'serial'
   | 'terminal'
 
-export interface AgentTool {
+/** Only the model-facing result is logged or sent back to the model. */
+export interface ToolReply {
+  result: string
+  responses: AgentResponse[]
+}
+
+export type ReplyTool = AgentTool<ToolReply>
+
+export interface AgentTool<
+  Output extends string | ToolReply = string | ToolReply,
+> {
   declaration: InteractionFunctionTool
-  execute: (args: Record<string, unknown>) => Promise<string>
+  execute: (args: Record<string, unknown>) => Promise<Output>
   /** Runtime behavior kept beside the tool instead of in name-based registries. */
   execution?: readonly AgentToolExecutionPolicy[]
   /** Override default tool timeout (ms). Used for slow tools like image generation. */

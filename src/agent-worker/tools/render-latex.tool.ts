@@ -2,8 +2,7 @@
  * Tool for rendering LaTeX through Telegram Rich Message math blocks.
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { escapeHtml } from '@tg-bot/common'
 
 const MAX_LATEX_CHARS = 4_000
@@ -29,7 +28,7 @@ function buildFallbackText(
   return [text, latex].filter(Boolean).join('\n\n')
 }
 
-export const renderLatexTool: AgentTool = {
+export const renderLatexTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   declaration: {
     type: 'function',
@@ -60,8 +59,6 @@ export const renderLatexTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     const latex = getString(args.latex)
     if (!latex) {
       throw new Error('Error rendering LaTeX: latex cannot be empty')
@@ -82,15 +79,18 @@ export const renderLatexTool: AgentTool = {
         ? `<p><tg-math>${escapedLatex}</tg-math></p>`
         : `<tg-math-block>${escapedLatex}</tg-math-block>`
 
-    addResponse({
-      type: 'rich',
-      richMessage: {
-        html: `${escapedText}${math}`,
-        skip_entity_detection: true,
-      },
-      fallbackText: buildFallbackText(latex, mode, text),
-    })
-
-    return `Rendered LaTeX ${mode} math`
+    return {
+      result: `Rendered LaTeX ${mode} math`,
+      responses: [
+        {
+          type: 'rich',
+          richMessage: {
+            html: `${escapedText}${math}`,
+            skip_entity_detection: true,
+          },
+          fallbackText: buildFallbackText(latex, mode, text),
+        },
+      ],
+    }
   },
 }

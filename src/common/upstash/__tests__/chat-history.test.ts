@@ -8,6 +8,7 @@ import {
   clearChatHistoryMaintenanceCache,
   DEFAULT_AGENT_HISTORY_LIMIT,
   formatHistoryForDisplay,
+  getRawHistory,
   getRecentRawHistory,
   saveMessage,
 } from '../chat-history'
@@ -200,22 +201,69 @@ describe('formatHistoryForDisplay', () => {
     expect(history).toContain('message-003')
   })
 
-  test('can omit the current message from auto-injected history', () => {
-    const history = formatHistoryForDisplay(
-      [createMessage(1), createMessage(2), createMessage(3)],
-      {
-        excludeMessageId: 3,
-        includeHeader: false,
-      },
-    )
-
+  test('can omit the header in the agent context', () => {
+    const history = formatHistoryForDisplay([createMessage(1)], {
+      includeHeader: false,
+    })
     expect(history).toContain('message-001')
-    expect(history).toContain('message-002')
-    expect(history).not.toContain('message-003')
+    expect(history).not.toContain('Recent')
   })
 })
 
 describe('getRecentRawHistory', () => {
+  test('uses the message id for undated deliveries and drops the current and later messages', async () => {
+    const request = createMessage(2, { date: 0 })
+    mockZrange.mockResolvedValue([createMessage(3), request, createMessage(1)])
+    expect(await getRecentRawHistory(777, 40, request)).toEqual([
+      createMessage(1),
+    ])
+  })
+
+  test('keeps preceding ids across a score wrap before limiting recent or full history', async () => {
+    const date = Math.floor(Date.now() / 1000) - 30
+    const messages = [999_998, 999_999, 1_000_000, 1_000_001, 1_000_002].map(
+      (id) => createMessage(id, { date }),
+    )
+    for (const message of messages) await saveMessage(message, 777)
+
+    // Apply the stored scores, Redis range and LIMIT before returning rows.
+    const entries = mockZadd.mock.calls
+      .map(([, , entry]) => entry)
+      .sort((a, b) => a.score - b.score)
+    mockZrange.mockImplementation((_key, from, to, { rev, count }) => {
+      const upper = rev ? from : to
+      const rows = entries.filter(({ score }) => score < Number(upper.slice(1)))
+      return (rev ? rows.reverse() : rows)
+        .slice(0, count)
+        .map(({ member }) => JSON.parse(member))
+    })
+
+    expect(await getRecentRawHistory(777, 1, messages[2])).toEqual([
+      messages[1],
+    ])
+    expect(await getRecentRawHistory(777, 1, messages[3])).toEqual([
+      messages[2],
+    ])
+    expect(await getRawHistory(777, messages[3])).toEqual(messages.slice(0, 3))
+    expect(await getRecentRawHistory(777, 1, messages[1])).toEqual([
+      messages[0],
+    ])
+  })
+
+  test('later same-second messages cannot fill the requested page', async () => {
+    const date = Math.floor(Date.now() / 1000) - 30
+    const current = createMessage(10, { date })
+    const earlier = createMessage(9, { date: date - 1 })
+    const rows = [14, 13, 12, 11, 10]
+      .map((id) => createMessage(id, { date }))
+      .concat(earlier)
+    mockZrange.mockImplementation((_key, _from, _to, { count }) =>
+      rows.slice(0, count),
+    )
+    expect(await getRecentRawHistory(777, 1, current)).toEqual([earlier])
+    expect(mockZrange.mock.calls[0][1]).toBe('(' + (date + 1) * 1000)
+  })
+
   test('limits the visible window without write-amplifying reads', async () => {
     mockZrange.mockResolvedValue([createMessage(3), createMessage(2)])
 

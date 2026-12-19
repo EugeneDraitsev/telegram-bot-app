@@ -3,7 +3,7 @@
  */
 
 import type { AgentTool } from '../types'
-import { requireToolContext, setToolChatMemory } from './context'
+import { requireToolContext } from './context'
 import {
   getChatMemory,
   getErrorMessage,
@@ -30,14 +30,14 @@ export const getMemoryTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    const { message } = requireToolContext()
+    const context = requireToolContext()
 
     try {
       if (args.scope === 'chat') {
-        const chatId = message.chat?.id
+        const chatId = context.message.chat?.id
         if (!chatId) throw new Error('No chat ID available')
         const memory = await getChatMemory(chatId, { fresh: true })
-        setToolChatMemory(memory)
+        context.chatMemory = memory
         return memory || '(empty — no chat memory saved yet)'
       }
 
@@ -68,7 +68,8 @@ export const updateMemoryTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    const { message, chatMemory: seenMemory } = requireToolContext()
+    const context = requireToolContext()
+    const { message, chatMemory: seenMemory } = context
 
     try {
       const chatId = message.chat?.id
@@ -78,7 +79,7 @@ export const updateMemoryTool: AgentTool = {
       if (seenMemory !== undefined) {
         const currentMemory = await getChatMemory(chatId, { fresh: true })
         if (currentMemory !== seenMemory) {
-          setToolChatMemory(currentMemory)
+          context.chatMemory = currentMemory
           throw new Error(
             `chat memory changed since you read it, so nothing was saved. Current memory:\n${currentMemory || '(empty)'}\nMerge your update into it and call update_memory again.`,
           )
@@ -87,7 +88,7 @@ export const updateMemoryTool: AgentTool = {
       const content = String(args.content ?? '')
       const ok = await setChatMemory(chatId, content)
       if (!ok) throw new Error('Failed to save chat memory')
-      setToolChatMemory(content.trim())
+      context.chatMemory = content.trim()
       return 'Chat memory updated successfully.'
     } catch (error) {
       throw new Error(`Error updating memory: ${getErrorMessage(error)}`)

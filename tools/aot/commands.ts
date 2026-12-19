@@ -133,7 +133,6 @@ export function checkQueues() {
         registered
           ? {
               message: { ...message, text: 'hello' },
-              bypassReplyGate: true,
               commandName: command.slice(1),
             }
           : { message },

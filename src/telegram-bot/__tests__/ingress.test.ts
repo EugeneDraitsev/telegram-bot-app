@@ -88,7 +88,6 @@ test('enqueues a channel video for activity and agent processing without downloa
   expect(activity).toHaveBeenCalledWith({ message: post, command: '/q' })
   expect(agent).toHaveBeenCalledWith({
     message: { ...post, caption: 'explain' },
-    bypassReplyGate: true,
     commandName: 'q',
   })
 })
@@ -150,7 +149,6 @@ test.each(['/q', '/dice', '/custom'])(
     await dispatch({ message: request })
     expect(agent).toHaveBeenCalledWith({
       message: { ...request, text: '' },
-      bypassReplyGate: true,
       commandName: 'q',
     })
   },
@@ -174,7 +172,6 @@ test('preserves the album id when a channel user replies to its cover photo', as
   await dispatch({ channel_post: request })
   expect(agent).toHaveBeenCalledWith({
     message: { ...request, text: '' },
-    bypassReplyGate: true,
     commandName: 'q',
   })
 })

@@ -6,12 +6,12 @@ import {
   generateAgentImage,
   IMAGE_TOOL_TIMEOUT_MS,
 } from '../services/image-generation'
-import type { AgentTool } from '../types'
-import { addResponse, claimGeneratedMedia, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
+import { claimGeneratedMedia, requireToolContext } from './context'
 import { getMediaIdsParameter, selectMediaForTool } from './media-selection'
 import { buildImageEditTargetPrompt, getErrorMessage } from '@tg-bot/common'
 
-export const generateImageTool: AgentTool = {
+export const generateImageTool: ReplyTool = {
   execution: ['after-data'],
   timeoutMs: IMAGE_TOOL_TIMEOUT_MS,
   declaration: {
@@ -61,9 +61,11 @@ export const generateImageTool: AgentTool = {
         commandName,
       )
 
-      addResponse({ type: 'image', buffer: image })
       const action = imagesToEdit?.length ? 'edited' : 'generated'
-      return `Successfully ${action} image for: "${prompt.slice(0, 50)}..."`
+      return {
+        result: `Successfully ${action} image for: "${prompt.slice(0, 50)}..."`,
+        responses: [{ type: 'image', buffer: image }],
+      }
     } catch (error) {
       throw new Error(`Error generating image: ${getErrorMessage(error)}`)
     }

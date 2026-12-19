@@ -8,11 +8,10 @@ import {
   VOICE_TOOL_TIMEOUT_MS,
   VOICES,
 } from '../services/google-tts'
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { getErrorMessage } from '@tg-bot/common'
 
-export const generateVoiceTool: AgentTool = {
+export const generateVoiceTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   timeoutMs: VOICE_TOOL_TIMEOUT_MS,
   declaration: {
@@ -49,8 +48,6 @@ export const generateVoiceTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     try {
       const text = typeof args.text === 'string' ? args.text.trim() : ''
       if (!text) {
@@ -66,8 +63,10 @@ export const generateVoiceTool: AgentTool = {
             : undefined,
       })
 
-      addResponse({ type: 'voice', buffer })
-      return `Generated voice message: "${text.slice(0, 50)}..."`
+      return {
+        result: `Generated voice message: "${text.slice(0, 50)}..."`,
+        responses: [{ type: 'voice', buffer }],
+      }
     } catch (error) {
       throw new Error(`Error generating voice: ${getErrorMessage(error)}`)
     }

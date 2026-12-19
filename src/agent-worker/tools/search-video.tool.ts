@@ -4,8 +4,8 @@
  */
 
 import { WEB_SEARCH_TOTAL_TIMEOUT_MS } from '../agent/models'
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
+import { requireToolContext } from './context'
 import { searchWebWithFallback } from './web-search-runner'
 import { getErrorMessage } from '@tg-bot/common'
 
@@ -31,7 +31,7 @@ function buildVideoSearchPrompt(query: string): string {
   ].join('\n')
 }
 
-export const searchVideoTool: AgentTool = {
+export const searchVideoTool: ReplyTool = {
   execution: ['serial'],
   declaration: {
     type: 'function',
@@ -76,17 +76,22 @@ export const searchVideoTool: AgentTool = {
       const videoUrl = extractFirstUrl(searchResult)
 
       if (!videoUrl) {
-        addResponse({ type: 'text', text: searchResult })
-        return 'No direct video URL found, added web search answer as text'
+        return {
+          result: 'No direct video URL found, added web search answer as text',
+          responses: [{ type: 'text', text: searchResult }],
+        }
       }
 
-      addResponse({
-        type: 'video',
-        url: videoUrl,
-        caption: (args.comment as string)?.trim() || undefined,
-      })
-
-      return `Found video URL: ${videoUrl}`
+      return {
+        result: `Found video URL: ${videoUrl}`,
+        responses: [
+          {
+            type: 'video',
+            url: videoUrl,
+            caption: (args.comment as string)?.trim() || undefined,
+          },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error searching video: ${getErrorMessage(error)}`)
     }

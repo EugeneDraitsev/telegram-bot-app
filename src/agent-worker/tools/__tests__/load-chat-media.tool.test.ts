@@ -5,7 +5,6 @@ import type { Message } from 'grammy/types'
 import {
   requireToolContext,
   runWithToolContext,
-  setToolHistoryMessages,
   takePendingModelInspectionMedia,
 } from '../context'
 import { loadChatMediaTool } from '../load-chat-media.tool'
@@ -90,7 +89,7 @@ describe('loadChatMediaTool', () => {
       api as never,
     )
 
-    expect(getRawHistoryMock).toHaveBeenCalledWith(777)
+    expect(getRawHistoryMock).toHaveBeenCalledWith(777, currentMessage)
     expect(resolveMediaBuffersMock).toHaveBeenCalledWith(
       [
         expect.objectContaining({
@@ -111,7 +110,7 @@ describe('loadChatMediaTool', () => {
       currentMessage,
       [],
       async () => {
-        setToolHistoryMessages([historyPhoto])
+        requireToolContext().historyMessages = [historyPhoto]
         return loadChatMediaTool.execute({ messageId: 123 })
       },
       { getFile: mock() } as never,

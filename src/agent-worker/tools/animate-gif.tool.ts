@@ -2,8 +2,7 @@
  * Tool for generating animated text GIFs via the Giphy API.
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 import { fetchGiphyGifs, getMediaUrl } from './search-gif.tool'
 import { getErrorMessage, sample } from '@tg-bot/common'
 
@@ -19,7 +18,7 @@ export async function animateGiphyText(text: string): Promise<string | null> {
   return picked ? getMediaUrl(picked) : null
 }
 
-export const animateGifTool: AgentTool = {
+export const animateGifTool: ReplyTool = {
   execution: ['after-data', 'terminal'],
   declaration: {
     type: 'function',
@@ -38,8 +37,6 @@ export const animateGifTool: AgentTool = {
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     const text = (args.text as string).trim()
     if (!text) {
       throw new Error('Error animating text: Text cannot be empty')
@@ -52,11 +49,15 @@ export const animateGifTool: AgentTool = {
         throw new Error('No animated GIF generated for this text')
       }
 
-      addResponse({
-        type: 'animation',
-        url: mediaUrl,
-      })
-      return `Generated animated text GIF: ${mediaUrl}`
+      return {
+        result: `Generated animated text GIF: ${mediaUrl}`,
+        responses: [
+          {
+            type: 'animation',
+            url: mediaUrl,
+          },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error animating text: ${getErrorMessage(error)}`)
     }

@@ -3,7 +3,7 @@ import { mock, spyOn } from 'bun:test'
 import type { Message } from 'grammy/types'
 
 import * as imageService from '../../services/image-generation'
-import { getCollectedResponses, runWithToolContext } from '../context'
+import { runWithToolContext } from '../context'
 import { generateGifTool } from '../generate-gif.tool'
 import type { MediaBuffer } from '@tg-bot/common'
 import * as common from '@tg-bot/common'
@@ -27,13 +27,10 @@ describe('generateGifTool', () => {
   afterEach(() => mock.restore())
 
   test('queues the generated GIF as an animation upload', async () => {
-    const [result, responses] = await runWithToolContext(
+    const { result, responses } = await runWithToolContext(
       message,
       undefined,
-      async () => [
-        await generateGifTool.execute({ prompt: ' a cat waving ' }),
-        getCollectedResponses(),
-      ],
+      () => generateGifTool.execute({ prompt: ' a cat waving ' }),
       undefined,
       'gif',
     )
@@ -50,7 +47,7 @@ describe('generateGifTool', () => {
   })
 
   test('clamps requested frame timing to the API limits', async () => {
-    const result = await runWithToolContext(message, undefined, () =>
+    const { result } = await runWithToolContext(message, undefined, () =>
       generateGifTool.execute({
         prompt: 'a cat waving',
         frameCount: 48,
@@ -71,7 +68,7 @@ describe('generateGifTool', () => {
       gif: Buffer.from('GIF89a'),
       timing: { frameCount: 9, frameDurationMs: 200 },
     })
-    const result = await runWithToolContext(message, undefined, () =>
+    const { result } = await runWithToolContext(message, undefined, () =>
       generateGifTool.execute({ prompt: 'a cat waving' }),
     )
 
@@ -87,7 +84,7 @@ describe('generateGifTool', () => {
 
   test('edits selected images and excludes unselected history', async () => {
     const history: MediaBuffer = { ...image, origin: 'history' }
-    const result = await runWithToolContext(message, [image, history], () =>
+    const { result } = await runWithToolContext(message, [image, history], () =>
       generateGifTool.execute({ prompt: 'make it blue' }),
     )
 
@@ -135,7 +132,7 @@ describe('generateGifTool', () => {
         mediaType: mimeType === 'image/gif' ? 'image' : 'video',
         fileId: 'telegram-animation',
       }
-      const result = await runWithToolContext(message, [animation], () =>
+      const { result } = await runWithToolContext(message, [animation], () =>
         generateGifTool.execute({ prompt: 'make it blue', mediaIds: [1] }),
       )
 

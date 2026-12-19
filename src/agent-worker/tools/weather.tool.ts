@@ -3,11 +3,11 @@
  */
 
 import { buildWeatherWidgetHtml } from '../../telegram-bot/external-apis/weather-widget'
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
+import { requireToolContext } from './context'
 import { formatWeatherText, getErrorMessage, getWeather } from '@tg-bot/common'
 
-export const weatherTool: AgentTool = {
+export const weatherTool: ReplyTool = {
   execution: ['terminal'],
   declaration: {
     type: 'function',
@@ -38,17 +38,19 @@ export const weatherTool: AgentTool = {
       const text = formatWeatherText(weather)
 
       // The private chat gets the same widget as /f, with the text as fallback.
-      addResponse(
-        message.chat.type === 'private'
-          ? {
-              type: 'widget',
-              html: buildWeatherWidgetHtml(weather),
-              fallbackText: text,
-            }
-          : { type: 'text', text },
-      )
 
-      return `Got weather for ${weather.city}: ${weather.temperature}°C, ${weather.description}`
+      return {
+        result: `Got weather for ${weather.city}: ${weather.temperature}°C, ${weather.description}`,
+        responses: [
+          message.chat.type === 'private'
+            ? {
+                type: 'widget',
+                html: buildWeatherWidgetHtml(weather),
+                fallbackText: text,
+              }
+            : { type: 'text', text },
+        ],
+      }
     } catch (error) {
       throw new Error(`Error getting weather: ${getErrorMessage(error)}`)
     }

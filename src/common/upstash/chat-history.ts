@@ -34,7 +34,6 @@ interface FormatHistoryForDisplayOptions {
   limit?: number
   includeHeader?: boolean
   headerLabel?: string
-  excludeMessageId?: number
 }
 
 function normalizeHistoryLimit(limit?: number): number {
@@ -136,9 +135,8 @@ function getHistoryLineText(message: Message): string {
  * process it, tie-broken by message id. Together with ZADD NX this makes a
  * replay a true no-op instead of moving an old message to the end of history.
  *
- * The tie-breaker mirrors getChatEventSortKey: any modulo inverts the pair that
- * straddles its boundary, so it is kept wide enough that two messages one
- * second apart can never land on opposite sides of one.
+ * Only the last six digits fit in the fractional part of a second here.
+ * Readers must use the full id to order messages within a second.
  */
 function getHistoryScore(message: Message): number {
   const dateMs = (message.date ?? 0) * 1000
@@ -193,6 +191,7 @@ export const saveMessage = async (message: Message, chatId?: number) => {
 async function readRawHistory(
   chatId: string | number,
   limit?: number,
+  before?: Message,
 ): Promise<Message[]> {
   const redis = getRedisClient()
   try {
@@ -204,19 +203,40 @@ async function readRawHistory(
     const normalizedLimit = normalizeRawHistoryLimit(limit)
     const now = Date.now()
     const since = now - TTL_MS
-    const [from, to, options] = normalizedLimit
-      ? ([
-          now,
-          since,
-          { byScore: true, rev: true, offset: 0, count: normalizedLimit },
-        ] as const)
-      : ([since, now, { byScore: true }] as const)
+    // Scores wrap at every millionth id. Include the whole request second
+    // and use the full Telegram id to decide what actually came before it.
+    const until = before?.date ? (`(${(before.date + 1) * 1000}` as const) : now
+    // Leave room for the request itself and one row from an older second.
+    let count =
+      normalizedLimit && before?.date ? normalizedLimit + 2 : normalizedLimit
+    while (true) {
+      const rows = count
+        ? await redis.zrange<Message[]>(key, until, since, {
+            byScore: true,
+            rev: true,
+            offset: 0,
+            count,
+          })
+        : await redis.zrange<Message[]>(key, since, until, { byScore: true })
+      if (!before) return count ? rows.reverse() : rows
 
-    // The score range enforces the exact visible 24-hour window. Physical
-    // retention is maintained periodically on writes.
-    const rawMessages = await redis.zrange<Message[]>(key, from, to, options)
+      const visible = rows
+        .filter((m) =>
+          before.date && m.date !== before.date
+            ? m.date < before.date
+            : m.message_id < before.message_id,
+        )
+        .sort((a, b) => a.date - b.date || a.message_id - b.message_id)
+      if (!normalizedLimit || !count) return visible
 
-    return normalizedLimit ? rawMessages.reverse() : rawMessages
+      // Widen only if later messages crowded out the page or the oldest
+      // requested second is incomplete and could contain higher ids.
+      const first = visible.at(-normalizedLimit)
+      if (rows.length < count || (first && first.date > rows[count - 1].date)) {
+        return visible.slice(-normalizedLimit)
+      }
+      count *= 2
+    }
   } catch (error) {
     logger.error({ error }, 'Error getting raw chat history')
     return []
@@ -226,8 +246,10 @@ async function readRawHistory(
 /**
  * Get raw message history from Redis
  */
-export const getRawHistory = async (chatId: string | number) =>
-  readRawHistory(chatId)
+export const getRawHistory = async (
+  chatId: string | number,
+  before?: Message,
+) => readRawHistory(chatId, undefined, before)
 
 /**
  * Get recent raw message history from Redis
@@ -235,7 +257,8 @@ export const getRawHistory = async (chatId: string | number) =>
 export const getRecentRawHistory = async (
   chatId: string | number,
   limit = DEFAULT_AGENT_HISTORY_LIMIT,
-) => readRawHistory(chatId, limit)
+  before?: Message,
+) => readRawHistory(chatId, limit, before)
 
 /**
  * Format history for display (human-readable)
@@ -250,14 +273,7 @@ export function formatHistoryForDisplay(
       ? { limit: limitOrOptions }
       : limitOrOptions
   const limit = normalizeHistoryLimit(options.limit)
-  const filtered =
-    typeof options.excludeMessageId === 'number'
-      ? messages.filter(
-          (message) => message.message_id !== options.excludeMessageId,
-        )
-      : messages
-
-  const visibleMessages = filtered.slice(-limit)
+  const visibleMessages = messages.slice(-limit)
 
   if (visibleMessages.length === 0) {
     return 'No message history available'

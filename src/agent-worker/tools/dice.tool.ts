@@ -2,8 +2,7 @@
  * Fun game tools - Telegram dice animations
  */
 
-import type { AgentTool } from '../types'
-import { addResponse, requireToolContext } from './context'
+import type { ReplyTool } from '../types'
 
 const DICE_TYPES = {
   dice: { emoji: '🎲', maxValue: 6, name: 'кубик' },
@@ -16,7 +15,7 @@ const DICE_TYPES = {
 
 type DiceType = keyof typeof DICE_TYPES
 
-export const telegramDiceTool: AgentTool = {
+export const telegramDiceTool: ReplyTool = {
   execution: ['terminal'],
   declaration: {
     type: 'function',
@@ -36,16 +35,17 @@ For coin flip: use dice, 1-3 = heads, 4-6 = tails. Don't add commentary.`,
     },
   },
   execute: async (args) => {
-    requireToolContext()
-
     const type = (args.type as DiceType) || 'dice'
     const diceInfo = DICE_TYPES[type] || DICE_TYPES.dice
 
-    addResponse({
-      type: 'dice',
-      emoji: diceInfo.emoji,
-    })
-
-    return `Отправляю ${diceInfo.name} ${diceInfo.emoji} (результат от 1 до ${diceInfo.maxValue})`
+    return {
+      result: `Отправляю ${diceInfo.name} ${diceInfo.emoji} (результат от 1 до ${diceInfo.maxValue})`,
+      responses: [
+        {
+          type: 'dice',
+          emoji: diceInfo.emoji,
+        },
+      ],
+    }
   },
 }

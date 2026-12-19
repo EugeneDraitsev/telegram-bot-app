@@ -3,11 +3,7 @@ import { mock, spyOn } from 'bun:test'
 import type { Message } from 'grammy/types'
 
 import * as tts from '../../services/google-tts'
-import {
-  claimGeneratedMedia,
-  getCollectedResponses,
-  runWithToolContext,
-} from '../context'
+import { claimGeneratedMedia, runWithToolContext } from '../context'
 import { generateVoiceTool } from '../generate-voice.tool'
 import * as common from '@tg-bot/common'
 
@@ -20,7 +16,7 @@ describe('generate_voice tool', () => {
     const buffer = Buffer.from('OggS')
     const generate = spyOn(tts, 'generateVoice').mockResolvedValue(buffer)
     await runWithToolContext(message, undefined, async () => {
-      await generateVoiceTool.execute({
+      const { responses } = await generateVoiceTool.execute({
         text: ' hello ',
         voice: 'Puck',
         style: 'whispered',
@@ -31,7 +27,7 @@ describe('generate_voice tool', () => {
         style: 'whispered',
         voiceDescription: 'A fictional robot.',
       })
-      expect(getCollectedResponses()).toEqual([{ type: 'voice', buffer }])
+      expect(responses).toEqual([{ type: 'voice', buffer }])
     })
   })
 
@@ -42,7 +38,6 @@ describe('generate_voice tool', () => {
         'Text cannot be empty',
       )
       expect(generate).not.toHaveBeenCalled()
-      expect(getCollectedResponses()).toEqual([])
     })
   })
 
