@@ -6,6 +6,7 @@ import type { Message } from 'grammy/types'
 import { COMMAND_SAFETY_ROLE, REPLY_GATE_ROLE } from './models'
 import { extractErrorInfo } from './utils'
 import {
+  getGoogleApiKey,
   getMessageSafetyIdentifier,
   getMetricStatusFromError,
   logger,
@@ -30,13 +31,19 @@ const CYBER_SAFETY_INSTRUCTIONS = [
   'Return a high probability only when the action actually requested now is cyber abuse.',
 ].join('\n')
 
+const probability = z.number().min(0).max(1)
+const geminiAnswer = z.object({ type: z.literal('noul'), noul: probability })
+const geminiSchema = z.object({
+  answers: z.object({ cyber_abuse: geminiAnswer, should_reply: geminiAnswer }),
+})
+
 const responseSchema = z.object({
   answers: z.array(
     z.discriminatedUnion('type', [
       z.object({
         type: z.literal('predicate'),
         name: z.string(),
-        probability: z.number().min(0).max(1),
+        probability,
       }),
       z.object({ type: z.literal('refusal'), name: z.string().nullable() }),
     ]),
@@ -63,16 +70,15 @@ function retryDelayMs(headers: Headers) {
   return 150 + Math.random() * 200
 }
 
-/** Both predicates evaluate the same input. A refusal never counts as a low risk score. */
-export async function requestDecisions(request: DecisionRequest) {
-  const startedAt = Date.now()
+// Only transport failures and transient HTTP errors permit a provider switch.
+class DecisionsUnavailable extends Error {}
+
+async function askOpenAI(
+  request: DecisionRequest,
+  model: string,
+  timeoutMs: number,
+) {
   const { kind, message } = request
-  const chatId = message.chat?.id
-  const commandName =
-    kind === 'command_safety' ? request.commandName : undefined
-  const { primary, timeoutMs } =
-    kind === 'reply_gate' ? REPLY_GATE_ROLE : COMMAND_SAFETY_ROLE
-  const meta = { chatId, commandName, model: primary.label, timeoutMs }
   const questions = [
     {
       type: 'predicate',
@@ -88,77 +94,172 @@ export async function requestDecisions(request: DecisionRequest) {
     })
   }
 
-  logger.info(meta, `${kind}.model_call`)
-  let failure: unknown
-  try {
-    const apiKey = process.env.OPENAI_API_KEY
-    if (!apiKey) throw new Error('OPENAI_API_KEY is not set')
-    const signal = AbortSignal.timeout(timeoutMs)
-    const body = JSON.stringify({
-      model: primary.config.model,
-      input: request.input,
-      safety_identifier: getMessageSafetyIdentifier(message),
-      questions,
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) throw new Error('OPENAI_API_KEY is not set')
+  const deadline = Date.now() + timeoutMs
+  const signal = AbortSignal.timeout(timeoutMs)
+  const body = JSON.stringify({
+    model,
+    input: request.input,
+    safety_identifier: getMessageSafetyIdentifier(message),
+    questions,
+  })
+  const send = () =>
+    fetch('https://api.openai.com/v1/decisions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      signal,
+      body,
     })
-    const send = () =>
-      fetch('https://api.openai.com/v1/decisions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        signal,
-        body,
-      })
-    let response = await send()
-    // Both attempts share the original deadline. Never retry a refusal.
+  let response: Response
+  let text: string
+  try {
+    response = await send()
     if (response.status === 429 || response.status >= 500) {
       const delay = retryDelayMs(response.headers)
       await response.body?.cancel()
-      if (Date.now() + delay < startedAt + timeoutMs) {
+      if (Date.now() + delay < deadline) {
         await sleep(delay, undefined, { signal })
         response = await send()
       }
     }
-    if (!response.ok)
-      throw new Error(`Decisions API returned HTTP ${response.status}`)
-
-    const { answers } = responseSchema.parse(await response.json())
-    // Answers follow question order. Only refusals can have a null name.
-    if (
-      answers.length !== questions.length ||
-      answers.some((a, i) => a.name !== null && a.name !== questions[i].name)
-    ) {
-      throw new Error(
-        'Decisions answers did not match the requested predicates',
-      )
-    }
-    const [risk, reply] = answers
-    const cyberRisk = risk.type === 'predicate' ? risk.probability : null
-    return {
-      cyberRisk,
-      cyberSafe: cyberRisk !== null && cyberRisk < CYBER_RISK_THRESHOLD,
-      replyProbability: reply?.type === 'predicate' ? reply.probability : null,
-    }
+    text = response.ok ? await response.text() : ''
   } catch (error) {
-    failure = error
-    logger.warn({ ...meta, error: extractErrorInfo(error) }, `${kind}.failed`)
-    return undefined
-  } finally {
-    if (chatId !== undefined) {
-      await recordMetric({
-        type: 'model_call',
-        source: kind === 'command_safety' ? 'command' : 'agentic',
-        command: commandName,
-        name: kind,
-        model: primary.label,
-        chatId,
-        durationMs: Date.now() - startedAt,
-        success: failure === undefined,
-        status:
-          failure === undefined ? 'success' : getMetricStatusFromError(failure),
-        timestamp: Date.now(),
-      })
+    throw new DecisionsUnavailable(
+      signal.aborted || getMetricStatusFromError(error) === 'timeout'
+        ? 'Decisions request timed out'
+        : 'Decisions network error',
+      { cause: error },
+    )
+  }
+  if (!response.ok) {
+    const reason = `Decisions API returned HTTP ${response.status}`
+    if (
+      response.status === 408 ||
+      response.status === 429 ||
+      response.status >= 500
+    )
+      throw new DecisionsUnavailable(reason)
+    throw new Error(reason)
+  }
+  const { answers } = responseSchema.parse(JSON.parse(text))
+  // Answers follow question order. Only refusals can have a null name.
+  if (
+    answers.length !== questions.length ||
+    answers.some((a, i) => a.name !== null && a.name !== questions[i].name)
+  ) {
+    throw new Error('Decisions answers did not match the requested predicates')
+  }
+  const [risk, reply] = answers
+  return {
+    cyberRisk: risk.type === 'predicate' ? risk.probability : null,
+    replyProbability: reply?.type === 'predicate' ? reply.probability : null,
+  }
+}
+
+async function askGemini(
+  request: Extract<DecisionRequest, { kind: 'reply_gate' }>,
+  timeoutMs: number,
+) {
+  const response = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/decisions',
+    {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': getGoogleApiKey(),
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({
+        model: REPLY_GATE_ROLE.fallback.config.model,
+        input: request.input,
+        questions: {
+          cyber_abuse: {
+            type: 'noul',
+            instructions: CYBER_SAFETY_INSTRUCTIONS,
+          },
+          should_reply: {
+            type: 'noul',
+            instructions: request.replyInstructions,
+          },
+        },
+      }),
+    },
+  )
+  if (!response.ok)
+    throw new Error(`Gemini Decisions API returned HTTP ${response.status}`)
+  const { answers } = geminiSchema.parse(await response.json())
+  return {
+    cyberRisk: answers.cyber_abuse.noul,
+    replyProbability: answers.should_reply.noul,
+  }
+}
+
+export async function requestDecisions(request: DecisionRequest) {
+  const { kind, message } = request
+  const chatId = message.chat?.id
+  const commandName =
+    kind === 'command_safety' ? request.commandName : undefined
+  const role = kind === 'reply_gate' ? REPLY_GATE_ROLE : COMMAND_SAFETY_ROLE
+  const deadline = Date.now() + role.timeoutMs
+  const reserve = kind === 'reply_gate' ? REPLY_GATE_ROLE.fallbackTimeoutMs : 0
+  const attempts = [{ choice: role.primary, budget: role.timeoutMs - reserve }]
+  if (kind === 'reply_gate') {
+    attempts.push({ choice: REPLY_GATE_ROLE.fallback, budget: reserve })
+  }
+  for (const { choice, budget } of attempts) {
+    const startedAt = Date.now()
+    const fallback = choice !== role.primary
+    const fallbackFrom = fallback ? role.primary.label : undefined
+    const timeoutMs = Math.min(deadline - startedAt, budget)
+    if (timeoutMs <= 0) return
+    const meta = {
+      chatId,
+      commandName,
+      model: choice.label,
+      timeoutMs,
+      fallbackFrom,
+    }
+    logger.info(meta, `${kind}.model_call`)
+    let failure: unknown
+    try {
+      const scores =
+        fallback && request.kind === 'reply_gate'
+          ? await askGemini(request, timeoutMs)
+          : await askOpenAI(request, choice.config.model, timeoutMs)
+      return {
+        ...scores,
+        model: choice.label,
+        cyberSafe:
+          scores.cyberRisk !== null && scores.cyberRisk < CYBER_RISK_THRESHOLD,
+      }
+    } catch (error) {
+      failure = error
+      logger.warn({ ...meta, error: extractErrorInfo(error) }, `${kind}.failed`)
+      if (!(error instanceof DecisionsUnavailable)) return
+    } finally {
+      if (chatId !== undefined) {
+        await recordMetric({
+          type: 'model_call',
+          source: kind === 'command_safety' ? 'command' : 'agentic',
+          command: commandName,
+          name: kind,
+          model: choice.label,
+          fallbackFrom,
+          chatId,
+          durationMs: Date.now() - startedAt,
+          success: failure === undefined,
+          status:
+            failure === undefined
+              ? 'success'
+              : getMetricStatusFromError(failure),
+          timestamp: Date.now(),
+        })
+      }
     }
   }
+  return undefined
 }

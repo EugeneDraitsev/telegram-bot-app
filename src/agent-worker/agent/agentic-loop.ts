@@ -272,12 +272,18 @@ export async function runAgenticLoop(
           'loop.reply_gate_bypassed',
         )
       } else {
+        const previousSender = rawHistory.at(-1)?.from
         const shouldRespond = await shouldEngageWithMessage({
           message,
           textContent,
           hasMedia,
           memoryBlock,
           recentHistory: historyPreview(rawHistory, GATE_HISTORY_LIMIT),
+          previousMessageFromOurBot: Boolean(
+            botInfo?.id &&
+            previousSender?.is_bot &&
+            previousSender.id === botInfo.id,
+          ),
           botInfo,
         })
         if (!shouldRespond) {
@@ -285,7 +291,6 @@ export async function runAgenticLoop(
             {
               ...messageMeta,
               reason: 'reply_gate',
-              model: REPLY_GATE_ROLE.primary.label,
             },
             'loop.skipped',
           )

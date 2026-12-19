@@ -8,6 +8,7 @@ import { shouldEngageWithMessage } from '../reply-gate'
 import * as common from '@tg-bot/common'
 
 const originalApiKey = process.env.OPENAI_API_KEY
+const originalGoogleKey = process.env.GEMINI_API_KEY
 const OUR_BOT = { id: 123456, username: 'testbot' }
 const botReply = {
   from: { is_bot: true, id: OUR_BOT.id },
@@ -28,6 +29,14 @@ const reply = (score: number) => predicate('should_reply', score)
 const response = (cyberRisk = 0, engage = 0) =>
   Response.json({ answers: [risk(cyberRisk), reply(engage)] })
 
+const geminiResponse = (cyber: number, engage: number) =>
+  Response.json({
+    answers: {
+      cyber_abuse: { type: 'noul', noul: cyber },
+      should_reply: { type: 'noul', noul: engage },
+    },
+  })
+
 const mockFetch = () => spyOn(globalThis, 'fetch').mockResolvedValue(response())
 let send: ReturnType<typeof mockFetch>
 function request(index = 0) {
@@ -38,7 +47,7 @@ function request(index = 0) {
     options,
     body,
     input: JSON.parse(body.input),
-    rules: body.questions[1].instructions,
+    rules: body.questions[1]?.instructions,
   }
 }
 function classify(text: string, replyTo?: object) {
@@ -53,6 +62,7 @@ function classify(text: string, replyTo?: object) {
 describe('shouldEngageWithMessage', () => {
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'test-key'
+    process.env.GEMINI_API_KEY = 'test-google-key'
     spyOn(common, 'recordMetric').mockResolvedValue(undefined)
     spyOn(common.logger, 'info').mockImplementation(() => {})
     spyOn(common.logger, 'warn').mockImplementation(() => {})
@@ -63,6 +73,8 @@ describe('shouldEngageWithMessage', () => {
   })
   afterEach(() => {
     mock.restore()
+    if (originalGoogleKey === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = originalGoogleKey
     if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY
     else process.env.OPENAI_API_KEY = originalApiKey
   })
@@ -204,25 +216,155 @@ describe('shouldEngageWithMessage', () => {
     },
   )
 
-  test('skips a retry that would outlast the gate deadline', async () => {
-    send.mockResolvedValueOnce(
-      new Response(null, { status: 429, headers: { 'Retry-After': '60' } }),
-    )
-    await expect(classify(message.text!)).resolves.toBe(false)
-    expect(send).toHaveBeenCalledTimes(1)
-  })
-
-  test('stops after the second transient failure', async () => {
-    send.mockResolvedValue(new Response(null, { status: 503 }))
-    await expect(classify(message.text!)).resolves.toBe(false)
+  test('uses the same two questions and context on Gemini after a Luna timeout', async () => {
+    send
+      .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
+      .mockResolvedValueOnce(geminiResponse(0.1, 0.9))
+    const recentHistory = 'Alex: prev\nBot: answer'
+    await expect(
+      shouldEngageWithMessage({
+        message: { ...message, reply_to_message: botReply } as Message,
+        textContent: message.text!,
+        hasMedia: false,
+        memoryBlock: 'Bot nickname',
+        botInfo: OUR_BOT,
+        recentHistory,
+      }),
+    ).resolves.toBe(true)
     expect(send).toHaveBeenCalledTimes(2)
+    const primary = request()
+    const fallback = request(1)
+    expect(fallback.url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/decisions',
+    )
+    expect(fallback.body).toEqual({
+      model: REPLY_GATE_ROLE.fallback.config.model,
+      input: primary.body.input,
+      questions: {
+        cyber_abuse: {
+          type: 'noul',
+          instructions: primary.body.questions[0].instructions,
+        },
+        should_reply: {
+          type: 'noul',
+          instructions: primary.body.questions[1].instructions,
+        },
+      },
+    })
+    expect(fallback.input.recentHistory).toBe(recentHistory)
+    const headers = new Headers(fallback.options?.headers)
+    expect(headers.get('x-goog-api-key')).toBe('test-google-key')
+    expect(headers.has('authorization')).toBe(false)
+    expect(new Headers(primary.options?.headers).has('x-goog-api-key')).toBe(
+      false,
+    )
+    expect(fallback.options?.signal).toBeInstanceOf(AbortSignal)
+    expect(fallback.options?.signal).not.toBe(primary.options?.signal)
+    expect(common.recordMetric).toHaveBeenCalledTimes(2)
+    expect(common.recordMetric).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        model: REPLY_GATE_ROLE.primary.label,
+        success: false,
+        status: 'timeout',
+      }),
+    )
+    expect(common.recordMetric).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        model: REPLY_GATE_ROLE.fallback.label,
+        fallbackFrom: REPLY_GATE_ROLE.primary.label,
+        success: true,
+      }),
+    )
+    expect(common.logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: REPLY_GATE_ROLE.fallback.label,
+        decision: 'engage',
+      }),
+      'reply_gate.done',
+    )
     expect(ai.generateText).not.toHaveBeenCalled()
   })
 
-  test('does not retry a timeout, client error or malformed response', async () => {
+  test('switches providers if Retry-After would exhaust the Luna budget', async () => {
     send
-      .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { 'Retry-After': '60' } }),
+      )
+      .mockResolvedValueOnce(geminiResponse(0, 1))
+    await expect(classify(message.text!)).resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(request(1).body.model).toBe(REPLY_GATE_ROLE.fallback.config.model)
+  })
+
+  test('uses Gemini once after a failed retry and stops if both providers fail', async () => {
+    send
+      .mockResolvedValueOnce(
+        new Response(null, { status: 503, headers: { 'Retry-After': '0' } }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    await expect(classify(message.text!)).resolves.toBe(false)
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(request(1).body.model).toBe(REPLY_GATE_ROLE.primary.config.model)
+    expect(request(2).body.model).toBe(REPLY_GATE_ROLE.fallback.config.model)
+    expect(common.recordMetric).toHaveBeenCalledTimes(2)
+    expect(ai.generateText).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    [0, 1, true],
+    [0.49, 0.51, true],
+    [0.5, 1, false],
+    [1, 1, false],
+    [0, 0.5, false],
+    [0, 0, false],
+    [-1, 1, false],
+    [0, 1.1, false],
+  ] as const)(
+    'Gemini applies the same thresholds after a network failure (risk %s, reply %s)',
+    async (cyber, engage, expected) => {
+      send
+        .mockRejectedValueOnce(new TypeError('fetch failed'))
+        .mockResolvedValueOnce(geminiResponse(cyber, engage))
+      await expect(classify(message.text!)).resolves.toBe(expected)
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(ai.generateText).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([
+    { answers: { should_reply: { type: 'noul', noul: 1 } } },
+    {
+      answers: {
+        cyber_abuse: { type: 'noul', noul: 0 },
+        should_reply: { type: 'score', noul: 1 },
+      },
+    },
+    {
+      answers: {
+        cyber_abuse: { type: 'noul', noul: '0' },
+        should_reply: { type: 'noul', noul: 1 },
+      },
+    },
+    { error: { code: 'safety' } },
+  ])(
+    'fails closed on a malformed or blocked Gemini response %j',
+    async (body) => {
+      send
+        .mockResolvedValueOnce(new Response(null, { status: 408 }))
+        .mockResolvedValueOnce(Response.json(body))
+      await expect(classify(message.text!)).resolves.toBe(false)
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(ai.generateText).not.toHaveBeenCalled()
+    },
+  )
+
+  test('does not switch providers after a rejection or malformed classification', async () => {
+    send
       .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(new Response('invalid json'))
     for (let i = 1; i <= 4; i++) {
@@ -231,6 +373,33 @@ describe('shouldEngageWithMessage', () => {
       expect(common.recordMetric).toHaveBeenCalledTimes(i)
     }
     expect(ai.generateText).not.toHaveBeenCalled()
+  })
+
+  test('keeps an unanswered question and the next guess distinct for both providers', async () => {
+    const recentHistory = 'A: бот, где прошел финал?\nA: вроде в Лондоне'
+    send
+      .mockRejectedValueOnce(new TypeError('network failure'))
+      .mockResolvedValueOnce(geminiResponse(0, 0.02))
+    await expect(
+      shouldEngageWithMessage({
+        message: { ...message, text: 'или в Париже' },
+        textContent: 'или в Париже',
+        hasMedia: false,
+        previousMessageFromOurBot: false,
+        recentHistory,
+      }),
+    ).resolves.toBe(false)
+    const primary = request()
+    expect(primary.input).toMatchObject({
+      previousMessageFromOurBot: false,
+      recentHistory,
+      currentRequest: 'или в Париже',
+    })
+    expect(primary.rules).toContain('guesses and alternatives')
+    expect(request(1).input).toEqual(primary.input)
+    expect(request(1).body.questions.should_reply.instructions).toBe(
+      primary.rules,
+    )
   })
 
   test('distinguishes a reply to a captionless photo from a standalone message', async () => {

@@ -244,13 +244,13 @@ describe('command cyber safety', () => {
       const identifier = common.getMessageSafetyIdentifier(message)
       const openAiChoices = [
         COMMAND_SAFETY_ROLE,
+        REPLY_GATE_ROLE,
         CHAT_ROLE,
         DEEP_CHAT_ROLE,
         CODE_EXECUTION_ROLE,
         WEB_SEARCH_ROLE,
       ]
         .flatMap((role) => [role.primary, role.fallback])
-        .concat(REPLY_GATE_ROLE.primary)
         .filter((choice) => choice.config.provider === 'openai')
       for (const choice of openAiChoices) {
         const providerIdentifier = getModelProviderOptions(choice, {

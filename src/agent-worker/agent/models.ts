@@ -60,10 +60,12 @@ const CLAUDE_FABLE_5_2 = 'claude-fable-5-2'
 const GPT_6_ASTRA = 'gpt-6-astra'
 const ASTRA_6_3_LOW = openai('gpt-6.3-astra', 'low')
 
-/** One Decisions request for engagement and cyber risk. No generation fallback. */
+/** Total reply-gate budget, including the time reserved for a provider outage. */
 export const REPLY_GATE_ROLE = {
   primary: openai('gpt-6-luna', 'none'),
+  fallback: google('gemini-decision-2'),
   timeoutMs: 15_000,
+  fallbackTimeoutMs: 5_000,
 }
 
 /** Command cyber classification and short refusals; never uses the chat role. */

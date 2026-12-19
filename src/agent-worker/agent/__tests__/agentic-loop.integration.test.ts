@@ -112,6 +112,46 @@ describe('runAgenticLoop · context and delivery', () => {
     expect(delivery.sendResponses).not.toHaveBeenCalled()
   })
 
+  test.each([
+    [7, false, false],
+    [456, true, false],
+    [1234, true, true],
+  ] as const)(
+    'only treats a preceding message from our bot as its answer (sender %s)',
+    async (id, isBot, expected) => {
+      const question = {
+        ...createMessage('бот, где прошел финал?'),
+        message_id: 8,
+      }
+      const previous = {
+        ...createMessage('вроде в Лондоне'),
+        message_id: 9,
+        from: { id, is_bot: isBot, first_name: 'A' },
+      }
+      spyOn(common, 'getRecentRawHistory').mockResolvedValue([
+        question,
+        previous,
+      ])
+      const gate = spyOn(
+        replyGate,
+        'shouldEngageWithMessage',
+      ).mockResolvedValue(false)
+      await runAgenticLoop(
+        createMessage('или в Париже'),
+        createApi(),
+        undefined,
+        { id: 1234 },
+      )
+      expect(gate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          previousMessageFromOurBot: expected,
+          textContent: 'или в Париже',
+          recentHistory: expect.stringContaining(question.text!),
+        }),
+      )
+    },
+  )
+
   test('reuses one history read for the gate and the longer answer context', async () => {
     const message = { ...createMessage(), message_id: 20 }
     const history = Array.from({ length: 12 }, (_, id) => ({

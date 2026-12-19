@@ -42,8 +42,9 @@ dead-letter queues.
   </picture>
 </a>
 
-DynamoDB controls AI access. One Decisions API call checks whether to reply
-and screens for cyber abuse using memory and up to 10 earlier messages.
+DynamoDB controls AI access. The reply gate checks whether to reply and
+screens for cyber abuse together using memory and up to 10 earlier messages.
+If OpenAI Decisions is unavailable, Gemini Decisions receives the same context.
 Registered agent commands skip the reply gate and get a separate safety check.
 Redis leases protect against duplicate replies during queue retries.
 
