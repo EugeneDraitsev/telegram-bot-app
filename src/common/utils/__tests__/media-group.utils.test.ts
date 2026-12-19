@@ -1,133 +1,63 @@
-import { type Mock, mock, vi } from 'bun:test'
+import { spyOn, vi } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
-import { getRawHistory } from '../../upstash'
+import * as history from '../../upstash'
 import { getMediaGroupMessages } from '../media-group.utils'
 
-void mock.module('../../upstash', () => ({
-  getRawHistory: mock(),
-}))
+function albumMessage(message_id: number, media_group_id = 'album') {
+  return { message_id, media_group_id } as NonNullable<
+    Message['reply_to_message']
+  >
+}
 
-const mockGetRawHistory = getRawHistory as Mock<typeof getRawHistory>
-
-async function advanceAlbumWait() {
-  vi.advanceTimersByTime(4_000)
-  await Promise.resolve()
-  await Promise.resolve()
+function context(message?: Partial<Message>) {
+  return { chat: { id: 1 }, message } as Context
 }
 
 describe('getMediaGroupMessages', () => {
+  const read = spyOn(history, 'getRawHistory')
   beforeEach(() => {
-    mock.clearAllMocks()
-    vi.useRealTimers()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  test('returns empty array when context has no message', async () => {
-    const ctx = { chat: { id: 1 } } as Context
-
-    const result = await getMediaGroupMessages(ctx)
-
-    expect(result).toEqual([])
-    expect(mockGetRawHistory).not.toHaveBeenCalled()
-  })
-
-  test('returns empty array when message is not related to a media group', async () => {
-    const ctx = {
-      chat: { id: 1 },
-      message: { message_id: 100 },
-    } as unknown as Context
-
-    const result = await getMediaGroupMessages(ctx)
-
-    expect(result).toEqual([])
-    expect(mockGetRawHistory).not.toHaveBeenCalled()
-  })
-
-  test('collects messages from current media group and excludes current message', async () => {
+    read.mockReset().mockResolvedValue([])
     vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+  afterAll(() => read.mockRestore())
 
-    const history = [
-      { message_id: 10, media_group_id: 'group_1' },
-      { message_id: 11, media_group_id: 'group_1' },
-      { message_id: 12, media_group_id: 'group_2' },
-    ] as unknown as Message[]
-    mockGetRawHistory.mockResolvedValue(history)
+  test.each([context(), context({ message_id: 100 })])(
+    'skips history without an album in %o',
+    async (ctx) => {
+      await expect(getMediaGroupMessages(ctx)).resolves.toEqual([])
+      expect(read).not.toHaveBeenCalled()
+    },
+  )
 
-    const ctx = {
-      chat: { id: 1 },
-      message: { message_id: 10, media_group_id: 'group_1' },
-    } as unknown as Context
-
-    const resultPromise = getMediaGroupMessages(ctx)
-
-    expect(mockGetRawHistory).not.toHaveBeenCalled()
-
-    await advanceAlbumWait()
-
-    const result = await resultPromise
-
-    expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-    expect(result).toEqual([history[1]])
+  test('waits for all siblings, excluding the current message and unrelated albums', async () => {
+    const current = albumMessage(10)
+    const siblings = [albumMessage(11), albumMessage(12)]
+    read.mockResolvedValue([
+      current,
+      siblings[0],
+      albumMessage(13, 'other'),
+      siblings[1],
+    ])
+    const result = getMediaGroupMessages(context(current))
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(read).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(result).resolves.toEqual(siblings)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledWith(1)
   })
 
-  test('reads current media group after waiting for sibling messages', async () => {
-    vi.useFakeTimers()
-
-    const fullHistory = [
-      { message_id: 10, media_group_id: 'group_1' },
-      { message_id: 11, media_group_id: 'group_1' },
-      { message_id: 12, media_group_id: 'group_1' },
-    ] as unknown as Message[]
-    mockGetRawHistory.mockResolvedValueOnce(fullHistory)
-
-    const ctx = {
-      chat: { id: 1 },
-      message: { message_id: 10, media_group_id: 'group_1' },
-    } as unknown as Context
-
-    const resultPromise = getMediaGroupMessages(ctx)
-
-    expect(mockGetRawHistory).not.toHaveBeenCalled()
-
-    await advanceAlbumWait()
-
-    const result = await resultPromise
-
-    expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-    expect(result).toEqual(fullHistory.slice(1))
-  })
-
-  test('collects messages from replied media group without waiting', async () => {
-    vi.useFakeTimers()
-
-    const history = [
-      { message_id: 20, media_group_id: 'group_reply' },
-      { message_id: 21, media_group_id: 'group_reply' },
-      { message_id: 22, media_group_id: 'group_other' },
-    ] as unknown as Message[]
-    mockGetRawHistory.mockResolvedValueOnce(history)
-
-    const ctx = {
-      chat: { id: 1 },
-      message: {
-        message_id: 999,
-        reply_to_message: { media_group_id: 'group_reply' },
-      },
-    } as unknown as Context
-
-    const resultPromise = getMediaGroupMessages(ctx)
-
-    expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-
-    const result = await resultPromise
-
-    expect(mockGetRawHistory).toHaveBeenCalledTimes(1)
-    expect(result).toEqual(history.slice(0, 2))
+  test('reads a replied album immediately', async () => {
+    const album = [albumMessage(20), albumMessage(21)]
+    read.mockResolvedValue([...album, albumMessage(22, 'other')])
+    const result = getMediaGroupMessages(
+      context({ message_id: 999, reply_to_message: album[0] }),
+    )
+    expect(read).toHaveBeenCalledTimes(1)
+    await expect(result).resolves.toEqual(album)
   })
 })

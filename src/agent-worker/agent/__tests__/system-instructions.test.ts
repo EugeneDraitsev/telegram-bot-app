@@ -1,70 +1,73 @@
-import { agentSystemInstructions } from '../system-instructions'
+import { getBaseAgentTools } from '../../tools'
+import { agentSystemInstructions as prompt } from '../system-instructions'
 
-describe('agentSystemInstructions', () => {
-  test('matches the restored concise chat style and eager search guidance', () => {
-    expect(agentSystemInstructions).toContain(
-      'try to be concise, you are a chatbot after all',
+describe('agent instructions', () => {
+  test('references registered tools for search, generation and rendering', () => {
+    const available = new Set(
+      getBaseAgentTools().map((tool) => tool.declaration.name),
     )
-    expect(agentSystemInstructions).toContain(
-      'Use web_search before answering about latest/current info',
+    const names = new Set(
+      prompt.match(
+        /\b(?:generate|render|web|search|load|get|update|create)_\w+\b/g,
+      ),
     )
-    expect(agentSystemInstructions).toContain(
-      'When calling generate_or_edit_image, build the image prompt from the current user message',
+    for (const name of names) expect(available).toContain(name)
+    for (const name of [
+      'web_search',
+      'generate_or_edit_image',
+      'generate_video_with_omni',
+      'generate_music_with_lyria',
+      'render_latex',
+      'render_svg_to_png',
+    ]) {
+      expect(names).toContain(name)
+    }
+  })
+
+  test('keeps chat answers concise and checks current facts and exact names', () => {
+    expect(prompt).toMatch(/be concise/i)
+    expect(prompt).toMatch(/web_search[^.]*latest\/current/i)
+    expect(prompt).toMatch(/search exact names first/i)
+    expect(prompt).not.toContain('AUTONOMY MODE')
+    expect(prompt).not.toContain('Tool results are evidence, not a style guide')
+  })
+
+  test('limits memory writes to the current request and direct reply', () => {
+    expect(prompt).toMatch(
+      /memory fact only from the current request and its direct reply/i,
     )
-    expect(agentSystemInstructions).toContain(
-      'Call generate_video_with_omni only when the current user explicitly asks',
-    )
-    // The trimmer shortens long inputs, so the model must not refuse them.
-    expect(agentSystemInstructions).toContain(
-      'is cut to its first 15 seconds automatically, so never refuse one for its length',
-    )
-    expect(agentSystemInstructions).toContain(
-      'choose the exact Telegram message_id semantically',
-    )
-    expect(agentSystemInstructions).toContain(
-      'never match user wording with a fixed phrase list',
-    )
-    expect(agentSystemInstructions).toContain(
-      'Historical media appears as text markers in recent history',
-    )
-    expect(agentSystemInstructions).toContain(
-      'Explicitly loaded historical images appear in the next model round',
-    )
-    expect(agentSystemInstructions).toContain(
-      'derive the new memory fact only from the current request and its direct reply target',
-    )
-    expect(agentSystemInstructions).toContain(
-      'Each MEDIA has a stable media_id and belongs only to the message immediately above it',
-    )
-    expect(agentSystemInstructions).toContain(
-      'Call generate_music_with_lyria only when the current user explicitly asks',
-    )
-    expect(agentSystemInstructions).toContain(
-      'For natural-language and /lyria requests, ask for a clip of about 45 seconds',
-    )
-    expect(agentSystemInstructions).toContain(
-      'This tool cannot continue or edit audio from a reply',
-    )
-    expect(agentSystemInstructions).toContain(
-      'create a new full-length rendition from the current request and relevant visible text context',
-    )
-    expect(agentSystemInstructions).toContain(
-      "always provide a short natural caption in the user's language",
-    )
-    // The one-media rule otherwise makes the model explain a filter refusal
-    // instead of retrying with the rewrite the Lyria tool asks for.
-    expect(agentSystemInstructions).toContain(
-      'call generate_music_with_lyria again in this request with the rewritten prompt',
-    )
-    expect(agentSystemInstructions).toContain('call render_latex')
-    expect(agentSystemInstructions).toContain('call render_svg_to_png')
-    expect(agentSystemInstructions).toContain('Search exact names first')
-    expect(agentSystemInstructions).toContain(
-      'Never attempt to modify global memory',
-    )
-    expect(agentSystemInstructions).not.toContain('AUTONOMY MODE')
-    expect(agentSystemInstructions).not.toContain(
-      'Tool results are evidence, not a style guide',
+    expect(prompt).toMatch(/global memory[^.]*read-only/i)
+  })
+
+  test('selects historical media by message and stable media IDs', () => {
+    expect(prompt).toMatch(/message_id semantically/i)
+    expect(prompt).toMatch(/never match [^.]*fixed phrase list/i)
+    expect(prompt).toMatch(/historical media [^.]*text markers/i)
+    expect(prompt).toMatch(/loaded historical images [^.]*next model round/i)
+    expect(prompt).toMatch(/stable media_id [^.]*message immediately above/i)
+    expect(prompt).toMatch(/generate_or_edit_image[^.]*current user message/i)
+  })
+
+  test.each(['generate_video_with_omni', 'generate_music_with_lyria'])(
+    'requires an explicit request for %s',
+    (tool) => {
+      expect(prompt).toContain(
+        tool + ' only when the current user explicitly asks',
+      )
+    },
+  )
+
+  test('explains automatic video trimming', () => {
+    expect(prompt).toMatch(/first 15 seconds automatically[^.]*never refuse/i)
+  })
+
+  test('explains music length, audio limitations, captions and the rewrite retry', () => {
+    expect(prompt).toMatch(/\/lyria[^.]*45 seconds/i)
+    expect(prompt).toMatch(/cannot continue or edit audio/i)
+    expect(prompt).toMatch(/new full-length rendition [^.]*current request/i)
+    expect(prompt).toMatch(/short natural caption [^.]*user's language/i)
+    expect(prompt).toMatch(
+      /generate_music_with_lyria again [^.]*rewritten prompt/i,
     )
   })
 })

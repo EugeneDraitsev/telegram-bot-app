@@ -1,45 +1,50 @@
-import { mock } from 'bun:test'
+import * as ai from 'ai'
+import { mock, spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
-const mockGenerateText = mock()
-
-void mock.module('ai', () => ({
-  generateText: (...args: unknown[]) => mockGenerateText(...args),
-  Output: {
-    object: (config: unknown) => config,
-  },
-}))
-
+import { REPLY_GATE_ROLE } from '../models'
 import { shouldEngageWithMessage } from '../reply-gate'
+import * as common from '@tg-bot/common'
 
 const OUR_BOT = { id: 123456, username: 'testbot' }
 const aiSdkResponse = (decision: 'engage' | 'ignore') => ({
   output: { decision },
 })
 
+const mockGenerateText = mock()
+const botReply = {
+  from: { is_bot: true, id: OUR_BOT.id },
+  text: 'previous bot answer',
+}
+
+function classify(text: string, reply?: object) {
+  return shouldEngageWithMessage({
+    message: {
+      text,
+      chat: { id: 777, type: 'group' },
+      reply_to_message: reply,
+    } as Message,
+    textContent: text,
+    hasMedia: false,
+    botInfo: OUR_BOT,
+  })
+}
+
 describe('shouldEngageWithMessage', () => {
-  beforeAll(() => {
-    process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'test-key'
-    process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'test-key'
-  })
-
   beforeEach(() => {
-    mockGenerateText.mockReset()
-    mockGenerateText.mockResolvedValue(aiSdkResponse('ignore'))
+    spyOn(common, 'getAiSdkLanguageModel').mockImplementation(
+      ({ model }) => model,
+    )
+    spyOn(common, 'recordMetric').mockResolvedValue(undefined)
+    spyOn(ai, 'generateText').mockImplementation(mockGenerateText)
+    mockGenerateText.mockReset().mockResolvedValue(aiSdkResponse('ignore'))
   })
+  afterEach(() => mock.restore())
 
-  test('returns false for empty message without media', async () => {
-    const message = { text: '' } as Message
-
-    expect(
-      await shouldEngageWithMessage({
-        message,
-        textContent: '',
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).toEqual(false)
+  test('skips classification for an empty message without media', async () => {
+    await expect(classify('')).resolves.toBe(false)
+    expect(mockGenerateText).not.toHaveBeenCalled()
   })
 
   test('gates a private forward with a third-party bot caption like any other media', async () => {
@@ -94,76 +99,33 @@ describe('shouldEngageWithMessage', () => {
     },
   )
 
-  test('lets the model ignore a mention of another account', async () => {
-    const message = { text: '@otherbot can you help?' } as Message
-
-    expect(
-      await shouldEngageWithMessage({
-        message,
-        textContent: '@otherbot can you help?',
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).toEqual(false)
-    expect(mockGenerateText).toHaveBeenCalled()
-  })
-
-  test('lets the model decide a non-addressed request', async () => {
-    const message = { text: 'can you help?' } as Message
-
-    expect(
-      await shouldEngageWithMessage({
-        message,
-        textContent: 'can you help?',
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).toEqual(false)
-
-    expect(mockGenerateText).toHaveBeenCalled()
+  test.each([
+    '@otherbot can you help?',
+    'can you help?',
+    'я хочу снять видос как заставка сериала друзья, где мы все бежим и по очереди садимся на диван',
+  ])('passes %s to the model for a decision', async (text) => {
+    await expect(classify(text)).resolves.toBe(false)
+    expect(mockGenerateText).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: text }),
+    )
   })
 
   test.each([
     'Придумала тебе развлечение',
     'хочу ландшафтный дизайн нагенерить',
-  ])(
-    'teaches the model to ignore ambiguous group statement: %s',
-    async (text) => {
-      const message = {
-        text,
-        chat: { id: 777, type: 'group' },
-      } as Message
-
-      await expect(
-        shouldEngageWithMessage({
-          message,
-          textContent: text,
-          hasMedia: false,
-          botInfo: OUR_BOT,
-        }),
-      ).resolves.toBe(false)
-
-      const [modelCall] = mockGenerateText.mock.calls.at(-1) ?? []
-      const system = String(modelCall.system ?? '')
-      expect(system).toContain(
-        'Second-person words such as "ты", "тебе", "тебя", or "you" do NOT mean the message is addressed to THIS bot.',
-      )
-      expect(system).toContain(`- "${text}" -> IGNORE`)
-      expect(system).toContain('Is reply to OUR bot: false')
-      expect(system).toContain("This bot's username: @testbot")
-    },
-  )
+  ])('includes an example for ambiguous group text %s', async (text) => {
+    await expect(classify(text)).resolves.toBe(false)
+    const { system } = mockGenerateText.mock.calls[0][0]
+    expect(system).toContain('Second-person words')
+    expect(system).toContain(`- "${text}" -> IGNORE`)
+    expect(system).toContain('Is reply to OUR bot: false')
+    expect(system).toContain("This bot's username: @testbot")
+  })
 
   test('lets the model interpret identical handles in different contexts', async () => {
-    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('ignore'))
-    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-    const classify = (text: string) =>
-      shouldEngageWithMessage({
-        message: { text } as Message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      })
+    mockGenerateText
+      .mockResolvedValueOnce(aiSdkResponse('ignore'))
+      .mockResolvedValueOnce(aiSdkResponse('engage'))
     await expect(classify('нашёл подпись «@testbot»')).resolves.toBe(false)
     await expect(classify('@testbot, это правда?')).resolves.toBe(true)
     const [quoted, direct] = mockGenerateText.mock.calls
@@ -173,156 +135,63 @@ describe('shouldEngageWithMessage', () => {
     expect(direct[0].prompt).toBe('@testbot, это правда?')
   })
 
-  test('can engage with standalone questions without bot address words', async () => {
+  test('can engage with a standalone question', async () => {
     mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const text = 'какой курс биткоина ща челик?'
-    const message = {
-      text,
-      chat: { id: 1305082, type: 'group' },
-      from: { id: 1305082 },
-    } as Message
-
-    await expect(
-      shouldEngageWithMessage({
-        message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(true)
-
-    expect(mockGenerateText).toHaveBeenCalled()
+    await expect(classify('какой курс биткоина ща челик?')).resolves.toBe(true)
+    expect(mockGenerateText).toHaveBeenCalledTimes(1)
   })
 
-  test('treats a natural bot vocative as a strong model-level address signal', async () => {
+  test.each([
+    [
+      'бот, нарисуй схему в svg',
+      'A natural-language vocative such as "бот, ..."',
+    ],
+    [
+      'а форест еще за нипов катает бот?',
+      'The vocative can stand anywhere in the message',
+    ],
+  ])('provides guidance on addressing the bot in %s', async (text, signal) => {
     mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const text = 'бот, нарисуй схему в svg'
-
-    await expect(
-      shouldEngageWithMessage({
-        message: { text, chat: { id: 777 } } as Message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(true)
-
+    await expect(classify(text)).resolves.toBe(true)
     expect(mockGenerateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        system: expect.stringContaining(
-          'A natural-language vocative such as "бот, ..."',
-        ),
+        system: expect.stringContaining(signal),
         prompt: text,
       }),
     )
   })
 
-  test('treats a bot vocative anywhere in the message as an address', async () => {
-    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const text = 'а форест еще за нипов катает бот?'
-
+  test('identifies replies to another bot', async () => {
     await expect(
-      shouldEngageWithMessage({
-        message: { text, chat: { id: 777 } } as Message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(true)
-
-    expect(mockGenerateText).toHaveBeenCalledWith(
-      expect.objectContaining({
-        system: expect.stringContaining(
-          'The vocative can stand anywhere in the message',
-        ),
-        prompt: text,
-      }),
-    )
-  })
-
-  test('lets the model ignore standalone project planning chat messages', async () => {
-    const text =
-      'я хочу снять видос как заставка сериала друзья, где мы все бежим и по очереди садимся на диван'
-
-    await expect(
-      shouldEngageWithMessage({
-        message: { text, chat: { id: 777 } } as Message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
+      classify('some text', { from: { is_bot: true, id: 999999 } }),
     ).resolves.toBe(false)
-
-    expect(mockGenerateText).toHaveBeenCalled()
-  })
-
-  test('lets the model ignore a reply to another bot', async () => {
-    const message = {
-      text: 'some text',
-      reply_to_message: { from: { is_bot: true, id: 999999 } },
-    } as Message
-
-    expect(
-      await shouldEngageWithMessage({
-        message,
-        textContent: 'some text',
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).toEqual(false)
-    expect(mockGenerateText).toHaveBeenCalledWith(
-      expect.objectContaining({
-        system: expect.stringContaining('Is reply to ANOTHER bot: true'),
-      }),
+    expect(mockGenerateText.mock.calls[0][0].system).toContain(
+      'Is reply to ANOTHER bot: true',
     )
   })
 
-  test('lets the model ignore a reply to our bot that addresses another account', async () => {
-    const message = {
-      text: '@otheruser rank',
-      reply_to_message: {
-        from: { is_bot: true, id: OUR_BOT.id },
-      },
-    } as Message
+  test.each([
+    ['@otheruser rank', 'ignore'],
+    ['почему?', 'engage'],
+    ['@otheruser rank and bot too', 'engage'],
+  ] as const)(
+    'uses the model decision for a reply to our bot – %s',
+    async (text, decision) => {
+      mockGenerateText.mockResolvedValueOnce(aiSdkResponse(decision))
+      await expect(classify(text, botReply)).resolves.toBe(
+        decision === 'engage',
+      )
+      expect(mockGenerateText.mock.calls[0][0].system).toContain(
+        'Is reply to OUR bot: true',
+      )
+    },
+  )
 
-    expect(
-      await shouldEngageWithMessage({
-        message,
-        textContent: '@otheruser rank',
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).toEqual(false)
-
-    expect(mockGenerateText).toHaveBeenCalled()
-  })
-
-  test('lets reply gate model ignore low-signal reaction reply to our bot', async () => {
-    const reactionText = 'ахха'
-    const message = {
-      text: reactionText,
-      chat: { id: 777 },
-      reply_to_message: {
-        from: { is_bot: true, id: OUR_BOT.id },
-        text: 'previous bot answer',
-      },
-    } as Message
-
-    expect(
-      await shouldEngageWithMessage({
-        message,
-        textContent: reactionText,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).toEqual(false)
-
+  test('gives the model context for a low-signal reaction', async () => {
+    await expect(classify('ахха', botReply)).resolves.toBe(false)
     expect(mockGenerateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        prompt: expect.stringContaining(`Current message: ${reactionText}`),
+        prompt: expect.stringContaining('Current message: ахха'),
         system: expect.stringContaining(
           'Reactions, laughter, praise, thanks and side comments do not.',
         ),
@@ -330,158 +199,55 @@ describe('shouldEngageWithMessage', () => {
     )
   })
 
-  test('uses structured reply gate for reply to our bot with response intent', async () => {
-    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const questionText = 'почему?'
-    const message = {
-      text: questionText,
-      chat: { id: 777 },
-      reply_to_message: {
-        from: { is_bot: true, id: OUR_BOT.id },
-        text: 'previous bot answer',
-      },
-    } as Message
-
-    await expect(
-      shouldEngageWithMessage({
-        message,
-        textContent: questionText,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(true)
-
-    expect(mockGenerateText).toHaveBeenCalled()
-  })
-
-  test('uses structured reply gate when reply mentions another account and the bot', async () => {
-    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const message = {
-      text: '@otheruser rank and bot too',
-      chat: { id: 777 },
-      reply_to_message: {
-        from: { is_bot: true, id: OUR_BOT.id },
-      },
-    } as Message
-
-    await expect(
-      shouldEngageWithMessage({
-        message,
-        textContent: '@otheruser rank and bot too',
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(true)
-
-    expect(mockGenerateText).toHaveBeenCalled()
-  })
-
-  test('uses fallback model on reply gate failure for bot-addressed messages', async () => {
-    mockGenerateText.mockRejectedValueOnce(new Error('reply gate timeout'))
-    mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const text = 'бот кто такой плешивый пыня?'
-
-    await expect(
-      shouldEngageWithMessage({
-        message: { text, chat: { id: 1305082 } } as Message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(true)
-
+  test('uses the fallback model after a timeout', async () => {
+    mockGenerateText
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(aiSdkResponse('engage'))
+    await expect(classify('бот кто такой плешивый пыня?')).resolves.toBe(true)
     expect(mockGenerateText).toHaveBeenCalledTimes(2)
     expect(mockGenerateText).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
+        model: REPLY_GATE_ROLE.fallback?.config.model,
         providerOptions: { google: { serviceTier: 'priority' } },
         temperature: 0,
       }),
     )
   })
 
-  test('does not fail open for reply-only reactions', async () => {
-    mockGenerateText.mockRejectedValueOnce(new Error('reply gate timeout'))
-
-    const text = 'ахха'
-    const message = {
-      text,
-      chat: { id: 777 },
-      reply_to_message: {
-        from: { is_bot: true, id: OUR_BOT.id },
-        text: 'previous bot answer',
-      },
-    } as Message
-
-    await expect(
-      shouldEngageWithMessage({
-        message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(false)
-
+  test('respects a fallback decision to ignore a reaction', async () => {
+    mockGenerateText.mockRejectedValueOnce(new Error('timeout'))
+    await expect(classify('ахха', botReply)).resolves.toBe(false)
     expect(mockGenerateText).toHaveBeenCalledTimes(2)
   })
 
-  test('fails closed when both reply gate models fail', async () => {
-    mockGenerateText.mockRejectedValueOnce(new Error('reply gate timeout'))
-    mockGenerateText.mockRejectedValueOnce(new Error('fallback timeout'))
-
-    const text = 'бот кто такой плешивый пыня?'
-
-    await expect(
-      shouldEngageWithMessage({
-        message: { text, chat: { id: 1305082 } } as Message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
-      }),
-    ).resolves.toBe(false)
-
+  test('fails closed when both models fail', async () => {
+    mockGenerateText
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockRejectedValueOnce(new Error('fallback timeout'))
+    await expect(classify('бот кто такой плешивый пыня?')).resolves.toBe(false)
     expect(mockGenerateText).toHaveBeenCalledTimes(2)
   })
 
-  test('uses AI SDK structured output for addressed reply gate decisions', async () => {
+  test('passes the quoted text and structured output options to the primary model', async () => {
     mockGenerateText.mockResolvedValueOnce(aiSdkResponse('engage'))
-
-    const text = 'бот что тут в кратце ИМЕННО в этом сообщении'
-    const message = {
-      text,
-      chat: { id: 777 },
-      reply_to_message: { message_id: 55, text: 'article text to summarize' },
-    } as Message
-
     await expect(
-      shouldEngageWithMessage({
-        message,
-        textContent: text,
-        hasMedia: false,
-        botInfo: OUR_BOT,
+      classify('бот что тут в кратце ИМЕННО в этом сообщении', {
+        message_id: 55,
+        text: 'article text to summarize',
       }),
     ).resolves.toBe(true)
-
-    const [modelCall] = mockGenerateText.mock.calls.at(-1) ?? []
-    expect(modelCall).toEqual(
-      expect.objectContaining({
-        output: expect.anything(),
-        providerOptions: expect.objectContaining({
-          openai: expect.objectContaining({
-            reasoningEffort: 'none',
-            store: false,
-          }),
-        }),
-        timeout: 16_000,
-        maxRetries: 0,
-      }),
-    )
-    expect(`${modelCall.system ?? ''}\n${modelCall.prompt ?? ''}`).toContain(
+    const [call] = mockGenerateText.mock.calls[0]
+    expect(call).toMatchObject({
+      model: REPLY_GATE_ROLE.primary.config.model,
+      output: expect.anything(),
+      providerOptions: { openai: { reasoningEffort: 'none', store: false } },
+      timeout: REPLY_GATE_ROLE.timeoutMs + 1000,
+      maxRetries: 0,
+    })
+    expect(call.system + '\n' + call.prompt).toContain(
       'article text to summarize',
     )
-    expect(modelCall).not.toHaveProperty('temperature')
+    expect(call).not.toHaveProperty('temperature')
   })
 })

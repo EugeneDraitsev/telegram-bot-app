@@ -8,50 +8,60 @@ import { createDynamicToolTool } from '../create-dynamic-tool.tool'
 import { getBaseAgentTools } from '../index'
 import * as common from '@tg-bot/common'
 
-const mockedGetDynamicToolsRawByScope = spyOn(
-  common,
-  'getDynamicToolsRawByScope',
-)
-const mockedSaveDynamicToolsRaw = spyOn(common, 'saveDynamicToolsRaw')
+const message = {
+  message_id: 1,
+  chat: { id: 777, type: 'private' },
+  from: { id: 777 },
+} as Message
+const command = {
+  name: 'val',
+  description: 'Command for Valorant party',
+  action: 'send_text',
+}
+const saved = { ...command, template: 'VALORANT', enabled: true }
+
+function create(input: Record<string, unknown>) {
+  return runWithToolContext(message, undefined, () =>
+    createDynamicToolTool.execute(input),
+  )
+}
 
 describe('createDynamicToolTool', () => {
+  const read = spyOn(common, 'getDynamicToolsRawByScope')
+  const save = spyOn(common, 'saveDynamicToolsRaw')
   beforeEach(() => {
-    mockedGetDynamicToolsRawByScope.mockReset()
-    mockedSaveDynamicToolsRaw.mockReset()
+    read.mockReset().mockResolvedValue([])
+    save.mockReset().mockResolvedValue(true)
+  })
+  afterAll(() => {
+    read.mockRestore()
+    save.mockRestore()
   })
 
-  test('saves stickerFileId in Redis', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([])
-    mockedSaveDynamicToolsRaw.mockResolvedValue(true)
-
-    const result = await runWithToolContext(
-      {
-        message_id: 1,
-        chat: { id: 777, type: 'private' },
-        from: { id: 777 },
-      } as Message,
-      undefined,
-      () =>
-        createDynamicToolTool.execute({
-          name: 'val',
-          description: 'Slash command /val',
-          action: 'send_text',
-          template: 'VALORANT',
-          stickerFileId: 'sticker-123',
-          enabled: true,
-        }),
+  test('saves a sticker in the chat scope', async () => {
+    const input = { ...saved, stickerFileId: 'sticker-123' }
+    expect(await create(input)).toBe('Dynamic tool "/val" saved to chat scope')
+    expect(save).toHaveBeenCalledWith(
+      [{ ...saved, stickerFileId: 'sticker-123' }],
+      777,
     )
+  })
 
-    expect(result).toBe('Dynamic tool "/val" saved to chat scope')
-    expect(mockedSaveDynamicToolsRaw).toHaveBeenCalledWith(
+  test('normalizes the command and GIF id and enables it by default', async () => {
+    const result = await create({
+      ...command,
+      name: '/ov',
+      template: 'Go to overwatch',
+      animationFileId: ' gif-123 ',
+    })
+    expect(result).toBe('Dynamic tool "/ov" saved to chat scope')
+    expect(save).toHaveBeenCalledWith(
       [
         {
-          name: 'val',
-          description: 'Slash command /val',
-          action: 'send_text',
-          template: 'VALORANT',
-          stickerFileId: 'sticker-123',
-          enabled: true,
+          ...saved,
+          name: 'ov',
+          template: 'Go to overwatch',
+          animationFileId: 'gif-123',
         },
       ],
       777,
@@ -61,305 +71,89 @@ describe('createDynamicToolTool', () => {
   test.each(getBaseAgentTools().map((tool) => String(tool.declaration.name)))(
     'reserves the built-in tool name %s',
     async (name) => {
-      mockedGetDynamicToolsRawByScope.mockResolvedValue([])
-
-      await expect(
-        runWithToolContext(
-          {
-            message_id: 1,
-            chat: { id: 777, type: 'private' },
-            from: { id: 777 },
-          } as Message,
-          undefined,
-          () =>
-            createDynamicToolTool.execute({
-              name,
-              description: 'Shadows a built-in tool',
-              action: 'send_text',
-              template: 'text',
-            }),
-        ),
-      ).rejects.toThrow('conflicts with built-in tool name')
-      expect(mockedSaveDynamicToolsRaw).not.toHaveBeenCalled()
+      await expect(create({ ...saved, name })).rejects.toThrow(
+        'conflicts with built-in tool name',
+      )
+      expect(save).not.toHaveBeenCalled()
     },
   )
 
-  test('does not overwrite saved commands it could not read', async () => {
-    mockedGetDynamicToolsRawByScope.mockRejectedValue(new Error('redis down'))
+  test('never overwrites commands after a failed fresh read', async () => {
+    read.mockRejectedValue(new Error('redis down'))
+    await expect(create(saved)).rejects.toThrow('redis down')
+    expect(read).toHaveBeenCalledWith(777, { fresh: true })
+    expect(save).not.toHaveBeenCalled()
+  })
 
+  test('preserves the saved template when updating only the sticker', async () => {
+    read.mockResolvedValue([saved])
     await expect(
-      runWithToolContext(
-        {
-          message_id: 1,
-          chat: { id: 777, type: 'private' },
-          from: { id: 777 },
-        } as Message,
-        undefined,
-        () =>
-          createDynamicToolTool.execute({
-            name: 'val',
-            description: 'Slash command /val',
-            action: 'send_text',
-            template: 'VALORANT',
-          }),
-      ),
-    ).rejects.toThrow('redis down')
-    expect(mockedGetDynamicToolsRawByScope).toHaveBeenCalledWith(777, {
-      fresh: true,
-    })
-    expect(mockedSaveDynamicToolsRaw).not.toHaveBeenCalled()
-  })
-
-  test('saves animationFileId for a two-letter command', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([])
-    mockedSaveDynamicToolsRaw.mockResolvedValue(true)
-
-    const result = await runWithToolContext(
-      {
-        message_id: 1,
-        chat: { id: 777, type: 'private' },
-        from: { id: 777 },
-      } as Message,
-      undefined,
-      () =>
-        createDynamicToolTool.execute({
-          name: '/ov',
-          description: 'Slash command /ov',
-          action: 'send_text',
-          template: 'Go to overwatch',
-          animationFileId: ' gif-123 ',
-        }),
-    )
-
-    expect(result).toBe('Dynamic tool "/ov" saved to chat scope')
-    expect(mockedSaveDynamicToolsRaw).toHaveBeenCalledWith(
-      [
-        {
-          name: 'ov',
-          description: 'Slash command /ov',
-          action: 'send_text',
-          template: 'Go to overwatch',
-          animationFileId: 'gif-123',
-          enabled: true,
-        },
-      ],
+      create({ ...command, stickerFileId: 'sticker-456' }),
+    ).resolves.toBe('Dynamic tool "/val" saved to chat scope')
+    expect(save).toHaveBeenCalledWith(
+      [{ ...saved, stickerFileId: 'sticker-456' }],
       777,
     )
   })
 
-  test('preserves existing template when updating only stickerFileId', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([
-      {
-        name: 'val',
-        description: 'Command for Valorant party',
-        action: 'send_text',
-        template: 'ВАЛОРАНТЫ ОБЩИЙ СБОР @drrrrrr',
-        enabled: true,
-      },
-    ])
-    mockedSaveDynamicToolsRaw.mockResolvedValue(true)
-
-    const result = await runWithToolContext(
-      {
-        message_id: 1,
-        chat: { id: 777, type: 'private' },
-        from: { id: 777 },
-      } as Message,
-      undefined,
-      () =>
-        createDynamicToolTool.execute({
-          name: 'val',
-          description: 'Command for Valorant party',
-          action: 'send_text',
-          stickerFileId: 'sticker-456',
-        }),
-    )
-
-    expect(result).toBe('Dynamic tool "/val" saved to chat scope')
-    expect(mockedSaveDynamicToolsRaw).toHaveBeenCalledWith(
-      [
-        {
-          name: 'val',
-          description: 'Command for Valorant party',
-          action: 'send_text',
-          template: 'ВАЛОРАНТЫ ОБЩИЙ СБОР @drrrrrr',
-          stickerFileId: 'sticker-456',
-          enabled: true,
-        },
-      ],
+  test('replaces a stored sticker with a GIF', async () => {
+    read.mockResolvedValue([{ ...saved, stickerFileId: 'sticker-123' }])
+    await create({ ...command, animationFileId: 'gif-123' })
+    expect(save).toHaveBeenCalledWith(
+      [{ ...saved, animationFileId: 'gif-123' }],
       777,
     )
   })
 
-  test('replaces a stored sticker when a GIF is attached', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([
-      {
-        name: 'val',
-        description: 'Command for Valorant party',
-        action: 'send_text',
-        template: 'VALORANT',
+  test('rejects a sticker and GIF together', async () => {
+    await expect(
+      create({
+        ...saved,
         stickerFileId: 'sticker-123',
-        enabled: true,
-      },
-    ])
-    mockedSaveDynamicToolsRaw.mockResolvedValue(true)
-
-    await runWithToolContext(
-      {
-        message_id: 1,
-        chat: { id: 777, type: 'private' },
-        from: { id: 777 },
-      } as Message,
-      undefined,
-      () =>
-        createDynamicToolTool.execute({
-          name: 'val',
-          description: 'Command for Valorant party',
-          action: 'send_text',
-          animationFileId: 'gif-123',
-        }),
-    )
-
-    const [savedTools] = mockedSaveDynamicToolsRaw.mock.calls[0] ?? []
-    expect(JSON.parse(JSON.stringify(savedTools))).toEqual([
-      {
-        name: 'val',
-        description: 'Command for Valorant party',
-        action: 'send_text',
-        template: 'VALORANT',
         animationFileId: 'gif-123',
-        enabled: true,
-      },
-    ])
-  })
-
-  test('rejects a command with both a sticker and a GIF', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([])
-
-    await expect(
-      runWithToolContext(
-        {
-          message_id: 1,
-          chat: { id: 777, type: 'private' },
-          from: { id: 777 },
-        } as Message,
-        undefined,
-        () =>
-          createDynamicToolTool.execute({
-            name: 'val',
-            description: 'Command for Valorant party',
-            action: 'send_text',
-            template: 'VALORANT',
-            stickerFileId: 'sticker-123',
-            animationFileId: 'gif-123',
-          }),
-      ),
+      }),
     ).rejects.toThrow('Use either stickerFileId or animationFileId, not both')
-    expect(mockedSaveDynamicToolsRaw).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
   })
 
-  test('rejects new send_text command without template', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([])
-
-    await expect(
-      runWithToolContext(
-        {
-          message_id: 1,
-          chat: { id: 777, type: 'private' },
-          from: { id: 777 },
-        } as Message,
-        undefined,
-        () =>
-          createDynamicToolTool.execute({
-            name: 'val',
-            description: 'Command for Valorant party',
-            action: 'send_text',
-          }),
-      ),
-    ).rejects.toThrow('Error creating dynamic tool:')
-    expect(mockedSaveDynamicToolsRaw).not.toHaveBeenCalled()
+  test('requires a template for a new command', async () => {
+    await expect(create(command)).rejects.toThrow('template')
+    expect(save).not.toHaveBeenCalled()
   })
 
-  test('preserves unrelated legacy raw tools when updating another command', async () => {
-    mockedGetDynamicToolsRawByScope.mockResolvedValue([
-      {
-        name: 'legacy_weather',
-        description: 'Legacy weather command',
-        action: 'get_weather',
-        enabled: true,
-      },
-      {
-        name: 'val',
-        description: 'Command for Valorant party',
-        action: 'send_text',
-        template: 'ВАЛОРАНТЫ ОБЩИЙ СБОР @drrrrrr',
-        enabled: true,
-      },
-    ])
-    mockedSaveDynamicToolsRaw.mockResolvedValue(true)
-
-    await runWithToolContext(
-      {
-        message_id: 1,
-        chat: { id: 777, type: 'private' },
-        from: { id: 777 },
-      } as Message,
-      undefined,
-      () =>
-        createDynamicToolTool.execute({
-          name: 'val',
-          description: 'Command for Valorant party',
-          action: 'send_text',
-          template: 'ВАЛОРАНТЫ ОБЩИЙ СБОР @drrrrrr',
-          stickerFileId: 'sticker-456',
-        }),
-    )
-
-    expect(mockedSaveDynamicToolsRaw).toHaveBeenCalledWith(
-      [
-        {
-          name: 'legacy_weather',
-          description: 'Legacy weather command',
-          action: 'get_weather',
-          enabled: true,
-        },
-        {
-          name: 'val',
-          description: 'Command for Valorant party',
-          action: 'send_text',
-          template: 'ВАЛОРАНТЫ ОБЩИЙ СБОР @drrrrrr',
-          stickerFileId: 'sticker-456',
-          enabled: true,
-        },
-      ],
+  test('preserves unrelated legacy tools during updates', async () => {
+    const legacy = {
+      name: 'legacy_weather',
+      description: 'Legacy weather command',
+      action: 'get_weather',
+      enabled: true,
+    }
+    read.mockResolvedValue([legacy, saved])
+    await create({ ...command, template: 'new template' })
+    expect(save).toHaveBeenCalledWith(
+      [legacy, { ...saved, template: 'new template' }],
       777,
     )
   })
 
-  test('rejects persistent command changes from regular group members', async () => {
+  test('rejects regular group members before accessing Redis', async () => {
     const memberApi = {
       getChatMember: mock().mockResolvedValue({ status: 'member' }),
-    } as unknown as Pick<Api, 'getChatMember'>
-
+    } satisfies Pick<Api, 'getChatMember'>
+    const group = {
+      message_id: 1,
+      chat: { id: -100, type: 'group' },
+      from: { id: 7 },
+    } as Message
     await expect(
       runWithToolContext(
-        {
-          message_id: 1,
-          chat: { id: -100, type: 'group' },
-          from: { id: 7 },
-        } as Message,
+        group,
         undefined,
-        () =>
-          createDynamicToolTool.execute({
-            name: 'val',
-            description: 'Command for Valorant party',
-            action: 'send_text',
-            template: 'VALORANT',
-          }),
+        () => createDynamicToolTool.execute(saved),
         memberApi,
       ),
     ).rejects.toThrow('only chat administrators')
-    expect(mockedGetDynamicToolsRawByScope).not.toHaveBeenCalled()
-    expect(mockedSaveDynamicToolsRaw).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
   })
 })

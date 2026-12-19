@@ -2,6 +2,7 @@ import { mock, spyOn } from 'bun:test'
 
 import type { TelegramApi, WidgetResponse } from '../../types'
 import { sendResponses } from '../delivery'
+import { createApi } from './telegram-api'
 import * as common from '@tg-bot/common'
 
 const mockLoggerWarn = spyOn(common.logger, 'warn').mockImplementation(() => {})
@@ -14,21 +15,17 @@ const widget: WidgetResponse = {
   fallbackText: 'Sales: 10, 20, 30',
 }
 
-function createApi(sendWidget: ReturnType<typeof mock>) {
-  const api = {
-    sendRichMessage: mock().mockResolvedValue({ message_id: 8 }),
-    sendMessage: mock().mockResolvedValue({ message_id: 1 }),
-    sendPhoto: mock().mockResolvedValue({ message_id: 2 }),
-    sendVoice: mock().mockResolvedValue({ message_id: 3 }),
-    raw: { sendWidget },
+function widgetApi(sendWidget: ReturnType<typeof mock>) {
+  return {
+    ...createApi(),
+    raw: { sendWidget } as unknown as TelegramApi['raw'],
   }
-  return api as typeof api & TelegramApi
 }
 
 describe('sendResponses with a widget', () => {
   test('sends the widget with a short text as its caption', async () => {
     const sendWidget = mock().mockResolvedValue({ message_id: 5 })
-    const api = createApi(sendWidget)
+    const api = widgetApi(sendWidget)
     const onDelivered = mock()
 
     await sendResponses({
@@ -55,7 +52,7 @@ describe('sendResponses with a widget', () => {
     const sendWidget = mock().mockResolvedValue({ message_id: 5 })
 
     await sendResponses({
-      api: createApi(sendWidget),
+      api: widgetApi(sendWidget),
       chatId: 42,
       responses: [
         { ...widget, caption: 'from the tool' },
@@ -75,7 +72,7 @@ describe('sendResponses with a widget', () => {
     const sendWidget = mock().mockResolvedValue({ message_id: 5 })
 
     await sendResponses({
-      api: createApi(sendWidget),
+      api: widgetApi(sendWidget),
       chatId: 42,
       responses: [widget],
     })
@@ -88,7 +85,7 @@ describe('sendResponses with a widget', () => {
     const second = { ...widget, html: '<!doctype html><p>second</p>' }
 
     await sendResponses({
-      api: createApi(sendWidget),
+      api: widgetApi(sendWidget),
       chatId: 42,
       responses: [widget, second, { type: 'text', text: 'Two cities' }],
     })
@@ -108,7 +105,7 @@ describe('sendResponses with a widget', () => {
 
   test('sends a widget and a generated image as separate messages', async () => {
     const sendWidget = mock().mockResolvedValue({ message_id: 5 })
-    const api = createApi(sendWidget)
+    const api = widgetApi(sendWidget)
 
     await sendResponses({
       api,
@@ -133,7 +130,7 @@ describe('sendResponses with a widget', () => {
 
   test('still sends a voice message queued beside a widget', async () => {
     const sendWidget = mock().mockResolvedValue({ message_id: 5 })
-    const api = createApi(sendWidget)
+    const api = widgetApi(sendWidget)
 
     await sendResponses({
       api,
@@ -147,7 +144,7 @@ describe('sendResponses with a widget', () => {
 
   test('sends a text too long for a caption as a reply to the widget', async () => {
     const sendWidget = mock().mockResolvedValue({ message_id: 5 })
-    const api = createApi(sendWidget)
+    const api = widgetApi(sendWidget)
     const longText = 'word '.repeat(300).trim()
 
     await sendResponses({
@@ -167,7 +164,7 @@ describe('sendResponses with a widget', () => {
 
   test('falls back to the text and the plain version when Telegram rejects the widget', async () => {
     const sendWidget = mock().mockRejectedValue(new Error('too large'))
-    const api = createApi(sendWidget)
+    const api = widgetApi(sendWidget)
 
     await sendResponses({
       api,
@@ -184,8 +181,7 @@ describe('sendResponses with a widget', () => {
   })
 
   test('falls back to the plain version when the raw API is unavailable', async () => {
-    const api = createApi(mock())
-    api.raw = undefined as never
+    const api = createApi()
 
     await sendResponses({ api, chatId: 42, responses: [widget] })
 

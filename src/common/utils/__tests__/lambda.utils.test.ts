@@ -1,174 +1,97 @@
 import { type InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
 import { mock, spyOn } from 'bun:test'
 
-import { invokeLambda, invokeLambdaForBuffer } from '..'
-
-type LambdaSend = LambdaClient['send']
+import { invokeLambda, invokeLambdaForBuffer, invokeLambdaForJson } from '..'
 
 const mockLambdaSend = (
   implementation: (this: LambdaClient, command: InvokeCommand) => unknown,
 ) =>
   spyOn(LambdaClient.prototype, 'send').mockImplementation(
-    implementation as unknown as LambdaSend,
+    implementation as LambdaClient['send'],
   )
 
+afterEach(() => mock.restore())
+
 describe('invokeLambda', () => {
-  afterEach(() => {
-    mock.restore()
-  })
+  const name = 'my-function'
+  const payload = { chatId: 123, text: 'hello' }
 
-  test('should call lambda with provided options', async () => {
-    const response = { StatusCode: 200, $metadata: {} }
-    mockLambdaSend(async () => response)
+  test.each([true, false, undefined])(
+    'sends a JSON buffer and selects invocation mode for async=%s',
+    async (asyncMode) => {
+      const response = { StatusCode: 200, $metadata: {} }
+      const send = mockLambdaSend(async () => response)
+      await expect(
+        invokeLambda({ name, payload, async: asyncMode }),
+      ).resolves.toEqual(response)
+      expect(send).toHaveBeenCalledTimes(1)
+      const { input } = send.mock.calls[0][0] as InvokeCommand
+      expect(input.FunctionName).toBe(name)
+      expect(input.InvocationType).toBe(asyncMode ? 'Event' : undefined)
+      expect(input.Payload).toEqual(Buffer.from(JSON.stringify(payload)))
+    },
+  )
 
-    expect(
-      await invokeLambda({
-        name: 'my-function',
-        payload: { key: 'value' },
-      }),
-    ).toEqual(response)
-  })
-
-  test('should set InvocationType to Event when async is true', async () => {
-    let capturedCommand: InvokeCommand | undefined
-
-    mockLambdaSend((command) => {
-      capturedCommand = command
-      return Promise.resolve('ok')
+  test('uses the offline endpoint only on request and reuses clients by endpoint', async () => {
+    const previous = process.env.IS_OFFLINE
+    const clients: LambdaClient[] = []
+    mockLambdaSend(async function () {
+      clients.push(this)
+      return { StatusCode: 200 }
     })
-
-    await invokeLambda({
-      name: 'my-function',
-      payload: { data: 'test' },
-      async: true,
+    try {
+      process.env.IS_OFFLINE = 'true'
+      await invokeLambda({ name, payload, customEndpoint: true })
+      await invokeLambda({ name: 'second', payload, customEndpoint: true })
+      await invokeLambda({ name, payload })
+      process.env.IS_OFFLINE = 'false'
+      await invokeLambda({ name, payload, customEndpoint: true })
+    } finally {
+      if (previous === undefined) delete process.env.IS_OFFLINE
+      else process.env.IS_OFFLINE = previous
+    }
+    const [offline, second, normal, online] = clients
+    expect(second).toBe(offline)
+    expect(normal).not.toBe(offline)
+    expect(online).toBe(normal)
+    expect(await offline.config.endpoint?.()).toMatchObject({
+      protocol: 'http:',
+      hostname: 'localhost',
+      port: 3002,
     })
-
-    expect(capturedCommand?.input.InvocationType).toBe('Event')
-  })
-
-  test('should not set InvocationType when async is false', async () => {
-    let capturedCommand: InvokeCommand | undefined
-
-    mockLambdaSend((command) => {
-      capturedCommand = command
-      return Promise.resolve('ok')
-    })
-
-    await invokeLambda({
-      name: 'my-function',
-      payload: { data: 'test' },
-    })
-
-    expect(capturedCommand?.input.InvocationType).toBeUndefined()
-  })
-
-  test('should use custom endpoint when offline and customEndpoint is true', async () => {
-    const originalEnv = process.env
-    process.env = { ...originalEnv, IS_OFFLINE: 'true' }
-
-    const clientSpy = mockLambdaSend(() => Promise.resolve('ok'))
-
-    await invokeLambda({
-      name: 'my-function',
-      payload: {},
-      customEndpoint: true,
-    })
-
-    expect(clientSpy).toHaveBeenCalled()
-    process.env = originalEnv
-  })
-
-  test('should serialize payload as JSON buffer', async () => {
-    let capturedCommand: InvokeCommand | undefined
-
-    mockLambdaSend((command) => {
-      capturedCommand = command
-      return Promise.resolve('ok')
-    })
-
-    const payload = { chatId: 123, text: 'hello' }
-    await invokeLambda({ name: 'fn', payload })
-
-    const decoded = JSON.parse(
-      Buffer.from(capturedCommand?.input.Payload as Buffer).toString(),
-    )
-    expect(decoded).toEqual(payload)
-  })
-
-  test('should reuse lambda client for the same region and endpoint', async () => {
-    const clients = new Set<LambdaClient>()
-
-    mockLambdaSend(function (this: LambdaClient) {
-      clients.add(this)
-      return Promise.resolve('ok')
-    })
-
-    await invokeLambda({ name: 'fn-one', payload: {} })
-    await invokeLambda({ name: 'fn-two', payload: {} })
-
-    expect(clients.size).toBe(1)
   })
 })
 
-describe('invokeLambdaForBuffer', () => {
-  function reply(payload: Record<string, unknown>) {
-    return { Payload: new TextEncoder().encode(JSON.stringify(payload)) }
+describe('Lambda results', () => {
+  const options = { label: 'renderer', name: 'fn', payload: {} }
+  function reply(body: unknown, statusCode = 200) {
+    return { Payload: Buffer.from(JSON.stringify({ statusCode, body })) }
   }
 
-  afterEach(() => {
-    mock.restore()
-  })
-
-  test('should decode a base64 body', async () => {
-    mockLambdaSend(() =>
-      Promise.resolve(
-        reply({ statusCode: 200, body: Buffer.from('png').toString('base64') }),
-      ),
+  test('decodes a base64 body', async () => {
+    mockLambdaSend(async () => reply(Buffer.from('png').toString('base64')))
+    await expect(invokeLambdaForBuffer(options)).resolves.toEqual(
+      Buffer.from('png'),
     )
-
-    expect(
-      await invokeLambdaForBuffer({
-        label: 'renderer',
-        name: 'fn',
-        payload: {},
-      }),
-    ).toEqual(Buffer.from('png'))
   })
 
-  test("should surface the callee's own error", async () => {
-    mockLambdaSend(() =>
-      Promise.resolve(
-        reply({ statusCode: 400, body: JSON.stringify({ error: 'bad svg' }) }),
-      ),
+  test.each([
+    [{ FunctionError: 'Unhandled' }, 'Unhandled'],
+    [reply(JSON.stringify({ error: 'bad svg' }), 400), 'bad svg'],
+    [reply('', 500), 'renderer failed'],
+    [reply(undefined), 'renderer returned no body'],
+    [reply(''), 'renderer returned an empty body'],
+  ] as const)('reports %o as "%s"', async (response, error) => {
+    mockLambdaSend(async () => response)
+    await expect(invokeLambdaForBuffer(options)).rejects.toThrow(error)
+  })
+
+  test('parses JSON results and rejects malformed bodies', async () => {
+    mockLambdaSend(async () => reply('{"value":42}'))
+    await expect(invokeLambdaForJson(options)).resolves.toEqual({ value: 42 })
+    mockLambdaSend(async () => reply('invalid'))
+    await expect(invokeLambdaForJson(options)).rejects.toThrow(
+      'renderer returned an unreadable body',
     )
-
-    await expect(
-      invokeLambdaForBuffer({ label: 'renderer', name: 'fn', payload: {} }),
-    ).rejects.toThrow('bad svg')
-  })
-
-  test('should reject an unusable response', async () => {
-    mockLambdaSend(() => Promise.resolve({ FunctionError: 'Unhandled' }))
-    await expect(
-      invokeLambdaForBuffer({ label: 'renderer', name: 'fn', payload: {} }),
-    ).rejects.toThrow('Unhandled')
-
-    mockLambdaSend(() => Promise.resolve(reply({ statusCode: 200, body: '' })))
-    await expect(
-      invokeLambdaForBuffer({
-        label: 'video trimmer',
-        name: 'fn',
-        payload: {},
-      }),
-    ).rejects.toThrow('video trimmer returned an empty body')
-
-    mockLambdaSend(() => Promise.resolve(reply({ statusCode: 500 })))
-    await expect(
-      invokeLambdaForBuffer({
-        label: 'video trimmer',
-        name: 'fn',
-        payload: {},
-      }),
-    ).rejects.toThrow('video trimmer failed')
   })
 })

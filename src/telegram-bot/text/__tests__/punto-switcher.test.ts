@@ -1,12 +1,10 @@
 import { puntoSwitcher } from '../punto-switcher'
 
-describe('puntoSwitcher', () => {
-  test('should fix wrong types words (en -> rus)', () => {
-    expect(puntoSwitcher('ghbdtn')).toEqual('привет')
-    expect(puntoSwitcher('')).toEqual('')
-  })
-  test('should fix wrong types words (rus -> en', () => {
-    expect(puntoSwitcher('руддщ еруку')).toEqual('hello there')
-    expect(puntoSwitcher('ghbdtnbrb dctv')).toEqual('приветики всем')
-  })
+test.each([
+  ['ghbdtn', 'привет'],
+  ['ghbdtnbrb dctv', 'приветики всем'],
+  ['руддщ еруку', 'hello there'],
+  ['', ''],
+])('puntoSwitcher(%j) returns %j', (input, expected) => {
+  expect(puntoSwitcher(input)).toBe(expected)
 })

@@ -7,15 +7,15 @@ describe('searchYoutube', () => {
     mock.restore()
   })
 
-  test('should return of youtube video:', async () => {
+  test('skips entries without a video ID', async () => {
     spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      Response.json({ items: [{ id: { videoId: '4' } }] }),
+      Response.json({ items: [{ id: {} }, { id: { videoId: '4' } }] }),
     )
-
-    const promise = searchYoutube('test query')
-
-    expect(await promise).toEqual('https://youtu.be/4')
+    await expect(searchYoutube('test query')).resolves.toBe(
+      'https://youtu.be/4',
+    )
   })
+
   test('keeps ampersands and hashes inside the search query', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       Response.json({}),
@@ -27,17 +27,17 @@ describe('searchYoutube', () => {
     expect(url.searchParams.get('q')).toBe('rock & roll #1')
     expect(fetchSpy.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
   })
-  test('should return proper string when videos is not found', async () => {
-    spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}))
 
-    const promise = searchYoutube('test query 2')
+  test.each([{}, { items: [] }])(
+    'handles an empty search result %o',
+    async (result) => {
+      spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(result))
+      await expect(searchYoutube('test')).resolves.toBe('No videos found')
+    },
+  )
 
-    expect(await promise).toEqual('No videos found')
-  })
-  test('should return proper string when something will go wrong', async () => {
-    spyOn(globalThis, 'fetch').mockRejectedValueOnce('error')
-    const promise = searchYoutube('test query 3')
-
-    expect(await promise).toEqual('No videos found')
+  test('handles a failed request', async () => {
+    spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'))
+    await expect(searchYoutube('test')).resolves.toBe('No videos found')
   })
 })

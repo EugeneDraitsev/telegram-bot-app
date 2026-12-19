@@ -2,17 +2,14 @@ import { mock, spyOn } from 'bun:test'
 
 import type { Context } from 'grammy/web'
 
-const mockGetCurrencyImage = mock()
-
-void mock.module('../image', () => ({
-  getCurrencyImage: mockGetCurrencyImage,
-}))
-
+import * as image from '../image'
 import {
   SCHEDULED_CURRENCY_MESSAGE_OPTIONS,
   sendCurrencyCommand,
 } from '../index'
 import * as common from '@tg-bot/common'
+
+const mockGetCurrencyImage = mock()
 
 const respond = (body: unknown) =>
   ({ ok: true, status: 200, json: async () => body }) as Response
@@ -74,7 +71,8 @@ function createContext(type: 'private' | 'supergroup') {
 
 describe('currency commands', () => {
   beforeEach(() => {
-    mockGetCurrencyImage.mockReset()
+    spyOn(image, 'getCurrencyImage').mockImplementation(mockGetCurrencyImage)
+    mockGetCurrencyImage.mockReset().mockResolvedValue(Buffer.from('png'))
   })
 
   afterEach(() => {
@@ -119,7 +117,6 @@ describe('currency commands', () => {
 
   test('/c keeps the image in a group and does not read the history', async () => {
     const fetchSpy = mockSources()
-    mockGetCurrencyImage.mockResolvedValue(Buffer.from('png'))
     const { ctx, sendWidget, sendPhoto } = createContext('supergroup')
 
     await sendCurrencyCommand(ctx, { widget: true })
@@ -135,7 +132,6 @@ describe('currency commands', () => {
 
   test('/c falls back to the image when Telegram rejects the widget', async () => {
     mockSources()
-    mockGetCurrencyImage.mockResolvedValue(Buffer.from('png'))
     const { ctx, sendWidget, sendPhoto } = createContext('private')
     sendWidget.mockRejectedValue(new Error('too large'))
 

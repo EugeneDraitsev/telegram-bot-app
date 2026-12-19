@@ -53,10 +53,11 @@ describe('generateImageTool', () => {
     )
   })
 
-  test('does not use history images by default when there is no direct media', async () => {
-    await runWithToolContext(
-      message,
-      [
+  test.each([false, true])(
+    'edits history images only on explicit selection (selected=%s)',
+    async (selected) => {
+      const prompt = 'turn the last photo into a poster'
+      const history = [
         image(
           'Context image from recent chat history: older image',
           'older-history',
@@ -67,48 +68,19 @@ describe('generateImageTool', () => {
           'newest-history',
           'history',
         ),
-      ],
-      () =>
-        generateImageTool.execute({
-          prompt: 'turn the last photo into a poster',
-        }),
-    )
-
-    expect(imageService.generateAgentImage).toHaveBeenCalledWith(
-      'turn the last photo into a poster',
-      undefined,
-      undefined,
-    )
-  })
-
-  test('uses newest history image only when explicitly requested', async () => {
-    await runWithToolContext(
-      message,
-      [
-        image(
-          'Context image from recent chat history: older image',
-          'older-history',
-          'history',
+      ]
+      await runWithToolContext(message, history, () =>
+        generateImageTool.execute(
+          selected ? { prompt, mediaIds: [2] } : { prompt },
         ),
-        image(
-          'Context image from recent chat history: newest image',
-          'newest-history',
-          'history',
-        ),
-      ],
-      () =>
-        generateImageTool.execute({
-          prompt: 'turn the last photo into a poster',
-          mediaIds: [2],
-        }),
-    )
-
-    expect(imageService.generateAgentImage).toHaveBeenCalledWith(
-      expect.stringContaining('newest image'),
-      [Buffer.from('newest-history')],
-      undefined,
-    )
-  })
+      )
+      expect(imageService.generateAgentImage).toHaveBeenCalledWith(
+        selected ? expect.stringContaining('newest image') : prompt,
+        selected ? [Buffer.from('newest-history')] : undefined,
+        undefined,
+      )
+    },
+  )
 
   test.each([undefined, 'e', 'ee', 'gp', 'de', 'ge'])(
     'passes command %s to the image service and collects its result',
