@@ -72,7 +72,6 @@ describe('setupIngressDispatch', () => {
       await message(command(text))
       expect(agent).toHaveBeenCalledWith(
         expect.objectContaining({
-          bypassReplyGate: true,
           commandName,
           message: expect.objectContaining({ text: body }),
         }),
@@ -165,7 +164,6 @@ describe('setupIngressDispatch', () => {
       2,
       expect.objectContaining({
         commandName: 'q',
-        bypassReplyGate: true,
         message: expect.objectContaining({ video, caption: 'explain' }),
       }),
     )

@@ -103,11 +103,7 @@ export function setupIngressDispatch(bot: Bot) {
     )
     if (commandName) {
       if (isAgentCommand(commandName)) {
-        await handleMessageWithAgent(message, {
-          bypassReplyGate: true,
-          stripCommand: true,
-          commandName,
-        })
+        await handleMessageWithAgent(message, commandName)
       } else {
         await enqueueReplyWorker({
           update_id: ctx.update.update_id,

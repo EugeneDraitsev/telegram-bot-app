@@ -8,6 +8,7 @@ import {
 
 export interface AgentPayload {
   message: Message
+  /** Read only for jobs queued before routing was derived from commandName. */
   bypassReplyGate?: boolean
   commandName?: AgentCommandName
 }
@@ -36,12 +37,6 @@ export function isAgentCommand(
   return (AGENT_COMMANDS as readonly string[]).includes(commandName)
 }
 
-interface AgentInvokeOptions {
-  bypassReplyGate?: boolean
-  stripCommand?: boolean
-  commandName?: AgentCommandName
-}
-
 function stripCommandText(message: Message): Message {
   if (typeof message.text === 'string') {
     return { ...message, text: getParsedText(message.text) }
@@ -60,7 +55,7 @@ function stripCommandText(message: Message): Message {
  */
 export async function handleMessageWithAgent(
   message: Message,
-  options: AgentInvokeOptions = {},
+  commandName?: AgentCommandName,
 ): Promise<void> {
   const chatId = message.chat?.id
   // A short cached DynamoDB read is cheaper than an SQS message plus a worker
@@ -70,18 +65,9 @@ export async function handleMessageWithAgent(
     return
   }
 
-  const agentMessage = options.stripCommand
-    ? stripCommandText(message)
-    : message
-
-  // Enqueue the agent job and return after SQS accepts it. The worker still
-  // owns the /toggle check and quick filtering, and re-fetches media from
-  // Telegram using the file_ids carried inside `message`.
-  const payload: AgentPayload = {
-    message: agentMessage,
-    bypassReplyGate: options.bypassReplyGate,
-    commandName: options.commandName,
-  }
-
-  await enqueueAgentWorker(payload)
+  await enqueueAgentWorker<AgentPayload>(
+    commandName
+      ? { message: stripCommandText(message), commandName }
+      : { message },
+  )
 }

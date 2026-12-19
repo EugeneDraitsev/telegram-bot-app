@@ -1,7 +1,7 @@
 import type { Context as LambdaContext, Handler, SQSEvent } from 'aws-lambda'
-import type { Message } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
+import type { AgentPayload } from '../telegram-bot/agent'
 import { REPLY_GATE_ROLE, resolveAgentChatRole, runAgenticLoop } from './agent'
 import {
   type BotIdentity,
@@ -17,12 +17,6 @@ import {
 
 const bot = createBot()
 
-export interface AgentWorkerPayload {
-  message: Message
-  bypassReplyGate?: boolean
-  commandName?: string
-}
-
 async function resolveBotInfo(): Promise<BotIdentity | undefined> {
   try {
     if (!bot.isInited()) bot.botInfo = await bot.api.getMe()
@@ -34,11 +28,14 @@ async function resolveBotInfo(): Promise<BotIdentity | undefined> {
 }
 
 export const processAgentWorker = async (
-  event: AgentWorkerPayload,
+  event: AgentPayload,
   context: LambdaContext,
 ) => {
   const startedAt = Date.now()
-  const chatModel = resolveAgentChatRole(event?.commandName).primary
+  const chatModel = resolveAgentChatRole(
+    event?.commandName,
+    event?.message?.chat?.type,
+  ).primary
   try {
     const { message, bypassReplyGate, commandName } = event
 
@@ -70,17 +67,14 @@ export const processAgentWorker = async (
       messageId: message.message_id,
       ownerToken: context.awsRequestId,
       task: async () => {
-        logger.info(
-          {
-            ...messageMeta,
-            model: chatModel.label,
-            reasoningEffort: chatModel.reasoningEffort,
-            replyGateModel: REPLY_GATE_ROLE.primary.label,
-            bypassReplyGate: Boolean(bypassReplyGate),
-            commandName,
-          },
-          'worker.start',
-        )
+        const job = {
+          ...messageMeta,
+          model: chatModel.label,
+          reasoningEffort: chatModel.reasoningEffort,
+          replyGateModel: REPLY_GATE_ROLE.primary.label,
+          commandName,
+        }
+        logger.info(job, 'worker.start')
 
         const effectiveBotInfo = await resolveBotInfo()
 
@@ -105,14 +99,9 @@ export const processAgentWorker = async (
         })
         logger.info(
           {
-            ...messageMeta,
-            model: chatModel.label,
-            reasoningEffort: chatModel.reasoningEffort,
-            replyGateModel: REPLY_GATE_ROLE.primary.label,
+            ...job,
             durationMs: Date.now() - startedAt,
             mediaCount,
-            bypassReplyGate: Boolean(bypassReplyGate),
-            commandName,
           },
           'worker.done',
         )
@@ -141,9 +130,7 @@ export const processAgentWorker = async (
   }
 }
 
-const agentWorker = (
-  event: AgentWorkerPayload | SQSEvent,
-  context: LambdaContext,
-) => handleSqsWorkerEvent('agent', event, context, processAgentWorker)
+const agentWorker = (event: AgentPayload | SQSEvent, context: LambdaContext) =>
+  handleSqsWorkerEvent('agent', event, context, processAgentWorker)
 
-export default agentWorker satisfies Handler<AgentWorkerPayload | SQSEvent>
+export default agentWorker satisfies Handler<AgentPayload | SQSEvent>
