@@ -8,6 +8,10 @@
 - `bun run build` for packaging.
 - `bun run start` for local serverless run.
 
+## Commits
+- Keep CI skip directives out of commit messages, PR titles and PR descriptions.
+  GitHub can copy them into the squash commit and skip deployment from `main`.
+
 ## Engineering Principle
 - Always follow KISS.
 - Before adding code, try to remove code.
