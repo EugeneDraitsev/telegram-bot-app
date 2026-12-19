@@ -18,7 +18,7 @@ const RETRY_MAX_DELAY_SECONDS = 15 * 60
 const LOCAL_SQS_ENDPOINT = 'http://localhost:9324'
 const LOCAL_SQS_ACCOUNT_ID = '000000000000'
 
-type WorkerName = 'activity' | 'agent' | 'reply'
+type WorkerName = 'activity' | 'agent' | 'answer' | 'reply'
 
 interface WorkerQueueConfig {
   queueNameEnv: string
@@ -26,6 +26,8 @@ interface WorkerQueueConfig {
 }
 
 interface TelegramWorkerPayload {
+  editUpdateId?: number
+  editedMessage?: TelegramWorkerPayload['message']
   message?: {
     message_id?: number
     chat?: { id?: number }
@@ -40,6 +42,10 @@ const queueConfig: Record<WorkerName, WorkerQueueConfig> = {
   agent: {
     queueNameEnv: 'AGENT_WORKER_QUEUE_NAME',
     queueUrlEnv: 'AGENT_WORKER_QUEUE_URL',
+  },
+  answer: {
+    queueNameEnv: 'ANSWER_WORKER_QUEUE_NAME',
+    queueUrlEnv: 'ANSWER_WORKER_QUEUE_URL',
   },
   reply: {
     queueNameEnv: 'REPLY_WORKER_QUEUE_NAME',
@@ -131,7 +137,7 @@ function enqueueWorker<T extends TelegramWorkerPayload>(
   worker: WorkerName,
   payload: T,
 ): Promise<SendMessageCommandOutput> {
-  const message = payload.message
+  const message = payload.message ?? payload.editedMessage
   const chatId = message?.chat?.id
   const messageId = message?.message_id
   if (!chatId || !messageId) {
@@ -140,14 +146,22 @@ function enqueueWorker<T extends TelegramWorkerPayload>(
 
   const config = queueConfig[worker]
   const abortController = new AbortController()
-  const deduplicationId = `${worker}:${chatId}:${messageId}`
+  const version =
+    worker === 'agent' && payload.editUpdateId !== undefined
+      ? `:edit:${payload.editUpdateId}`
+      : ''
+  const deduplicationId = `${worker}:${chatId}:${messageId}${version}`
   const command = new SendMessageCommand({
     QueueUrl: getQueueUrl(config),
     MessageBody: JSON.stringify(payload),
     MessageGroupId: String(chatId),
-    MessageDeduplicationId: isOffline()
-      ? `${deduplicationId}:${randomUUID()}`
-      : deduplicationId,
+    // The standard answer queue uses a per-request Redis lease for deduplication.
+    MessageDeduplicationId:
+      worker === 'answer'
+        ? undefined
+        : isOffline()
+          ? `${deduplicationId}:${randomUUID()}`
+          : deduplicationId,
   })
   const send = getSqsClient().send(command, {
     abortSignal: abortController.signal,
@@ -163,6 +177,10 @@ export const enqueueReplyWorker = <T extends TelegramWorkerPayload>(
 export const enqueueAgentWorker = <T extends TelegramWorkerPayload>(
   payload: T,
 ) => enqueueWorker('agent', payload)
+
+export const enqueueAnswerWorker = <T extends TelegramWorkerPayload>(
+  payload: T,
+) => enqueueWorker('answer', payload)
 
 export const enqueueActivityWorker = <T extends TelegramWorkerPayload>(
   payload: T,

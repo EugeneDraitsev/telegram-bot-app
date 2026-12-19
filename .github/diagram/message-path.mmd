@@ -14,7 +14,10 @@ flowchart TB
   ACT@{ icon: "logos:aws-lambda", label: "Activity worker<br/>events · counts · history", h: 36 }
   REPLY@{ icon: "logos:aws-lambda", label: "Reply worker<br/>lease · command handler", h: 36 }
   AGENT@{ icon: "logos:aws-lambda", label: "Agent worker<br/>recheck access · lease", h: 36 }
+  ANSWERQ@{ icon: "logos:aws-sqs", label: "Answer queue<br/>parallel requests", h: 30 }
   SAFE["Command safety check"]:::step
+  GATE["Decisions"]:::step
+  OPEN["Pending replies in Redis"]:::step
   DYN["Try a dynamic command"]:::step
   CHAT["Chat model and tools"]:::step
   STATS["Notify live subscribers"]:::step
@@ -27,11 +30,19 @@ flowchart TB
   ACTQ --> ACT --> STATS
   REPLYQ --> REPLY
   AGENTQ --> AGENT
-  AGENT -->|"agent command"| SAFE
-  SAFE -->|"allowed"| DYN
-  AGENT -->|"other candidates"| DYN
+  AGENT -->|"agent command"| ANSWERQ
+  AGENT -->|"other messages"| DYN
+  AGENT -->|"edit"| GATE
+  DYN -->|"no match"| GATE
+  GATE -->|"new question"| ANSWERQ
+  GATE -->|"clarification or edit"| OPEN
+  ANSWERQ -->|"agent command"| SAFE
+  SAFE -->|"allowed"| CMD["Try a dynamic command"]:::step
+  CMD -->|"handled"| OUT
+  CMD -->|"no match"| CHAT
+  ANSWERQ -->|"accepted question"| CHAT
+  OPEN --> CHAT
   DYN -->|"handled"| OUT
-  DYN -->|"no match · explicit or<br/>reply gate approved"| CHAT
   CHAT ==> OUT
   REPLY ==> OUT
 

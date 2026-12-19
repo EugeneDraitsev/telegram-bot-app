@@ -4,7 +4,9 @@ import { mock, spyOn } from 'bun:test'
 import type { Message } from 'grammy/types'
 
 import { REPLY_GATE_ROLE } from '../models'
+import { followReply, openReply } from '../pending-replies'
 import { shouldEngageWithMessage } from '../reply-gate'
+import { mockPendingReplies } from './pending-reply-fixtures'
 import * as common from '@tg-bot/common'
 
 const originalApiKey = process.env.OPENAI_API_KEY
@@ -400,6 +402,82 @@ describe('shouldEngageWithMessage', () => {
     expect(request(1).body.questions.should_reply.instructions).toBe(
       primary.rules,
     )
+  })
+
+  test('keeps the thread order across providers and attaches to just the matching question', async () => {
+    mockPendingReplies()
+    const first = {
+      ...message,
+      message_id: 7,
+      text: 'бот, кто подписал контракт?',
+    }
+    const second = { ...message, message_id: 8, text: 'бот, какая погода?' }
+    await openReply(first)
+    await openReply(second)
+    const noul = (noul: number) => ({ type: 'noul', noul })
+    send
+      .mockRejectedValueOnce(new TypeError('network failure'))
+      .mockResolvedValueOnce(
+        Response.json({
+          answers: {
+            append_1: noul(0.98),
+            append_0: noul(0.01),
+            should_reply: noul(0),
+            cyber_abuse: noul(0),
+          },
+        }),
+      )
+    const text = 'Уточнение про контракт'
+    expect(
+      await shouldEngageWithMessage({
+        message: { ...message, message_id: 9, text },
+        textContent: text,
+        hasMedia: false,
+      }),
+    ).toBe(false)
+    expect(
+      request().body.questions.map((q: { name: string }) => q.name),
+    ).toEqual(['cyber_abuse', 'should_reply', 'append_0', 'append_1'])
+    expect(request(1).input).toEqual(request().input)
+    expect(request(1).body.questions.append_1.instructions).toEqual(
+      request().body.questions[3].instructions,
+    )
+    expect(await followReply(first)!.read('poll')).toHaveLength(1)
+    expect(await followReply(second)!.read('poll')).toEqual([])
+  })
+
+  test('screens edits in the same request and never uses an unsafe or refused revision', async () => {
+    mockPendingReplies()
+    const original = { ...message, message_id: 10, text: 'бот, курс биткоина' }
+    await openReply(original)
+    const text = 'бот, курс эфира'
+    send
+      .mockResolvedValueOnce(
+        Response.json({
+          answers: [risk(0.98), predicate('should_replace', 1)],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answers: [risk(0), { type: 'refusal', name: null }] }),
+      )
+    for (const editUpdateId of [1, 2]) {
+      expect(
+        await shouldEngageWithMessage({
+          message: { ...original, text },
+          textContent: text,
+          editUpdateId,
+          hasMedia: false,
+        }),
+      ).toBe(false)
+    }
+    expect(request().input).toMatchObject({
+      previousWording: original.text,
+      currentRequest: text,
+    })
+    expect(
+      request().body.questions.map((q: { name: string }) => q.name),
+    ).toEqual(['cyber_abuse', 'should_replace'])
+    expect(await followReply(original)!.read('poll')).toEqual([])
   })
 
   test('distinguishes a reply to a captionless photo from a standalone message', async () => {

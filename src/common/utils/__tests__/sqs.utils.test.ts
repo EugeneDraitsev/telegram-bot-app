@@ -10,6 +10,7 @@ import type { Context, SQSEvent } from 'aws-lambda'
 import {
   enqueueActivityWorker,
   enqueueAgentWorker,
+  enqueueAnswerWorker,
   enqueueReplyWorker,
   handleSqsWorkerEvent,
   WORKER_LEASE_TTL_SECONDS,
@@ -92,6 +93,24 @@ describe('worker queue producers', () => {
       message,
       commandName: 'q',
     })
+  })
+
+  test('deduplicates edit revisions separately and puts independent answers on the standard queue', async () => {
+    process.env.ANSWER_WORKER_QUEUE_URL = 'https://sqs/answers'
+    const sent: SendMessageCommand[] = []
+    mockSqsSend((command) => {
+      sent.push(command)
+      return Promise.resolve({ MessageId: 'id' })
+    })
+    const message = { message_id: 456, chat: { id: -123 } }
+    await enqueueAgentWorker({ editedMessage: message, editUpdateId: 987 })
+    await enqueueAnswerWorker({ message })
+    expect(sent[0].input).toMatchObject({
+      MessageGroupId: '-123',
+      MessageDeduplicationId: 'agent:-123:456:edit:987',
+    })
+    expect(sent[1].input.QueueUrl).toBe('https://sqs/answers')
+    expect(sent[1].input.MessageDeduplicationId).toBeUndefined()
   })
 
   test('uses the local ElasticMQ queue URL offline', async () => {

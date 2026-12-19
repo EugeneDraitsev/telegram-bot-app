@@ -86,6 +86,13 @@ export function getIncomingMessage(ctx: Context): Message | undefined {
 }
 
 export function setupIngressDispatch(bot: Bot) {
+  bot.on('edited_message', async (ctx) => {
+    const message = ctx.editedMessage
+    if (message.text || message.caption) {
+      await handleMessageWithAgent(message, undefined, ctx.update.update_id)
+    }
+  })
+
   bot.on(['message', 'channel_post'], async (ctx, next) => {
     const message = getIncomingMessage(ctx)
     if (!message) return

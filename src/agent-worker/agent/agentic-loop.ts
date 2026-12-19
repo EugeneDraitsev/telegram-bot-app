@@ -25,6 +25,7 @@ import { buildInitialInput, createMediaLoader, type LoadMedia } from './media'
 import { isRetryableModelError, ModelCallTimeoutError } from './model-call'
 import { buildModelToolRegistry } from './model-tools'
 import { REPLY_GATE_ROLE, resolveAgentChatRole } from './models'
+import { followReply, openReply } from './pending-replies'
 import { shouldEngageWithMessage } from './reply-gate'
 import { buildResponses, getAgentDeliveryReplyMessageId } from './response'
 import { agentSystemInstructions } from './system-instructions'
@@ -46,6 +47,15 @@ import {
 } from '@tg-bot/common'
 
 const GATE_HISTORY_LIMIT = 10
+// A history of long captions, quoted messages or albums can outweigh the
+// request itself. Keep unusually large snapshots in this invocation.
+const MAX_ANSWER_JOB_BYTES = 256 * 1024
+
+export interface AnswerContext {
+  rawHistory: Message[]
+  chatMemory: string
+  memoryBlock: string
+}
 
 function getLoopFailureReply(error: unknown): string {
   if (error instanceof ModelCallTimeoutError || isRetryableModelError(error)) {
@@ -144,6 +154,9 @@ export async function runAgenticLoop(
     bypassReplyGate?: boolean
     commandName?: string
     loadMedia?: LoadMedia
+    // Only the answer queue can supply an already gated history snapshot.
+    accepted?: AnswerContext
+    enqueueAnswer?: (snapshot: AnswerContext) => Promise<void>
     /** Epoch ms the Lambda dies at; the loop keeps DELIVERY_RESERVE_MS of it. */
     invocationDeadline?: number
   } = {},
@@ -189,6 +202,10 @@ export async function runAgenticLoop(
   let stopTyping: (() => void) | undefined
   let stopThinkingDraft: (() => void) | undefined
   let delivered = false
+  // The FIFO router already opened queued commands. Own cleanup even on
+  // a safety refusal, media failure or early dynamic-command return.
+  let updates = bypassReplyGate ? followReply(incomingMessage) : undefined
+  let handingOff = false
   const onDelivered = () => {
     delivered = true
   }
@@ -250,20 +267,24 @@ export async function runAgenticLoop(
         if (!commandMedia) return
       }
 
-      const handledByDynamicCommand = await runDynamicCommand({
-        message,
-        chatId,
-        api,
-        replyToMessageId: deliveryReplyMessageId,
-        messageMeta,
-        startedAt,
-        onDelivered,
-      })
+      const handledByDynamicCommand =
+        !options.accepted &&
+        (await runDynamicCommand({
+          message,
+          chatId,
+          api,
+          replyToMessageId: deliveryReplyMessageId,
+          messageMeta,
+          startedAt,
+          onDelivered,
+        }))
       if (handledByDynamicCommand) return
 
       const [rawHistory, { chatMemory, memoryBlock }] = await Promise.all([
-        commandHistory ?? loadAgentHistory(incomingMessage),
-        loadAgentMemory(chatId),
+        options.accepted?.rawHistory ??
+          commandHistory ??
+          loadAgentHistory(incomingMessage),
+        options.accepted ?? loadAgentMemory(chatId),
       ])
 
       if (bypassReplyGate) {
@@ -271,7 +292,7 @@ export async function runAgenticLoop(
           { ...messageMeta, reason: 'explicit_command' },
           'loop.reply_gate_bypassed',
         )
-      } else {
+      } else if (!options.accepted) {
         const previousSender = rawHistory.at(-1)?.from
         const shouldRespond = await shouldEngageWithMessage({
           message,
@@ -296,8 +317,21 @@ export async function runAgenticLoop(
           )
           return
         }
+        const accepted = { rawHistory, chatMemory, memoryBlock }
+        if (
+          options.enqueueAnswer &&
+          Buffer.byteLength(JSON.stringify({ message, accepted })) <=
+            MAX_ANSWER_JOB_BYTES
+        ) {
+          handingOff = true
+          await options.enqueueAnswer(accepted)
+          return
+        }
       }
 
+      if (!options.accepted)
+        await openReply(incomingMessage, options.commandName)
+      updates ??= followReply(incomingMessage)
       void api
         .setMessageReaction?.(chatId, message.message_id, [
           { type: 'emoji', emoji: AGENT_REACTION },
@@ -392,6 +426,7 @@ export async function runAgenticLoop(
         chatRole,
         media.prepareHistory,
         workerDeadline,
+        updates?.read,
       )
       if (!result) return // A recording safety refusal was already delivered.
       const responsesToSend = buildResponses(result, toolByName, {
@@ -425,6 +460,9 @@ export async function runAgenticLoop(
       )
     })
   } catch (error) {
+    // An ambiguous SQS acknowledgement must retry the handoff. The answer
+    // lease prevents a second delivery if the first enqueue succeeded.
+    if (handingOff) throw error
     logger.error(
       {
         ...messageMeta,
@@ -454,5 +492,6 @@ export async function runAgenticLoop(
   } finally {
     stopThinkingDraft?.()
     stopTyping?.()
+    await updates?.close()
   }
 }

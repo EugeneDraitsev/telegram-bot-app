@@ -121,6 +121,23 @@ test('executes a plain channel command only in the reply worker', async () => {
   expect(sendDice.mock.calls[0][0]).toBe(channel.id)
 })
 
+test('routes text edits only to the agent FIFO without counting or dispatching a new command', async () => {
+  const { activity, reply, agent, dispatch } = mockDispatch()
+  const editedMessage = {
+    message_id: 12,
+    chat: { id: 123, type: 'group' },
+    text: '/q эфир',
+    entities: command(2),
+  }
+  await dispatch({ edited_message: editedMessage, update_id: 100 })
+  expect(agent).toHaveBeenCalledWith({ editedMessage, editUpdateId: 100 })
+  expect(activity).not.toHaveBeenCalled()
+  expect(reply).not.toHaveBeenCalled()
+  spyOn(common, 'isAgenticChatEnabled').mockResolvedValue(false)
+  await dispatch({ edited_message: editedMessage, update_id: 101 })
+  expect(agent).toHaveBeenCalledTimes(1)
+})
+
 test.each(['/q', '/dice', '/custom'])(
   'stores a forwarded %s caption without executing it, then honors a fresh bare /q',
   async (name) => {

@@ -141,7 +141,8 @@ functions:
         - Arn
     timeout: 780
     memorySize: 1536
-    reservedConcurrency: 5
+    # Keep routing slots available while all five answer slots are busy.
+    reservedConcurrency: 8
     layers:
       - Ref: FfmpegLambdaLayer
     events:
@@ -152,8 +153,19 @@ functions:
               - Arn
           batchSize: 1
           functionResponseType: ReportBatchItemFailures
+          maximumConcurrency: 3
+      - sqs:
+          arn:
+            Fn::GetAtt:
+              - TelegramAnswerWorkerQueue
+              - Arn
+          batchSize: 1
+          functionResponseType: ReportBatchItemFailures
           maximumConcurrency: 5
     environment:
+      ANSWER_WORKER_QUEUE_URL:
+        Ref: TelegramAnswerWorkerQueue
+      ANSWER_WORKER_QUEUE_NAME: ${self:custom.answerWorkerQueueName}
       TOKEN: ${env:TOKEN}
       TELEGRAM_BOT_INFO: *telegramBotInfo
       BRAVE_API_KEY: ${env:BRAVE_API_KEY}
@@ -317,6 +329,8 @@ custom:
     local: {}
   replyWorkerQueueName: ${self:service}-${sls:stage}-reply-worker-jobs.fifo
   agentWorkerQueueName: ${self:service}-${sls:stage}-agent-worker-jobs.fifo
+  answerWorkerQueueName: ${self:service}-${sls:stage}-answer-worker-jobs
+  answerWorkerDlqName: ${self:service}-${sls:stage}-answer-worker-dlq
   activityWorkerQueueName: ${self:service}-${sls:stage}-activity-worker-jobs.fifo
   replyWorkerDlqName: ${self:service}-${sls:stage}-reply-worker-dlq.fifo
   agentWorkerDlqName: ${self:service}-${sls:stage}-agent-worker-dlq.fifo

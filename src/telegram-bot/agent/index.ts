@@ -13,6 +13,11 @@ export interface AgentPayload {
   commandName?: AgentCommandName
 }
 
+export interface AgentEditPayload {
+  editedMessage: Message
+  editUpdateId: number
+}
+
 export const AGENT_COMMANDS = [
   'q',
   'qq',
@@ -56,6 +61,7 @@ function stripCommandText(message: Message): Message {
 export async function handleMessageWithAgent(
   message: Message,
   commandName?: AgentCommandName,
+  editUpdateId?: number,
 ): Promise<void> {
   const chatId = message.chat?.id
   // A short cached DynamoDB read is cheaper than an SQS message plus a worker
@@ -65,6 +71,14 @@ export async function handleMessageWithAgent(
     return
   }
 
+  if (editUpdateId !== undefined) {
+    // Older workers skip this payload because it has no new message.
+    await enqueueAgentWorker<AgentEditPayload>({
+      editedMessage: message,
+      editUpdateId,
+    })
+    return
+  }
   await enqueueAgentWorker<AgentPayload>(
     commandName
       ? { message: stripCommandText(message), commandName }

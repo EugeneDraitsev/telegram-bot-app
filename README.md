@@ -14,6 +14,10 @@ and [Serverless Framework](https://github.com/serverless/serverless).
 In an enabled chat, address the bot by name or reply to one of its messages.
 You can also use a command directly.
 
+While the bot is answering, edit your question or add a clarification.
+Anyone in the conversation can supply relevant details. Reply to the original
+question to identify it explicitly. New questions get separate replies.
+
 | Task | Example |
 | --- | --- |
 | Ask a question | `/q Why is the sky blue?` |
@@ -53,8 +57,10 @@ Redis leases protect against duplicate replies during queue retries.
 
 ### Message path
 
-Each queue processes one message at a time per chat. Disabled chats skip the
-agent queue. Successful replies go back to the activity queue for history only.
+The agent FIFO routes messages in chat order. A standard SQS queue lets the
+same worker generate independent answers in parallel. Successful replies go
+back to the activity queue for history only. Enable Telegram `edited_message`
+updates to receive corrections.
 
 <a href=".github/architecture-message-path-light.svg">
   <picture>

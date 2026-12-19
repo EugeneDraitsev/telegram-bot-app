@@ -200,7 +200,7 @@ describe('worker deadlines and delivery', () => {
           arn: { 'Fn::GetAtt': [queue, 'Arn'] },
           batchSize: 1,
           functionResponseType: 'ReportBatchItemFailures',
-          maximumConcurrency: fn.reservedConcurrency,
+          maximumConcurrency: worker === 'Agent' ? 3 : fn.reservedConcurrency,
         },
       })
       expect(resources[queue].Properties.FifoQueue).toBe(true)
@@ -209,6 +209,28 @@ describe('worker deadlines and delivery', () => {
       ).toBeGreaterThanOrEqual(timeout(name) * 6)
     },
   )
+
+  test('keeps FIFO routing available while independent answers run concurrently', () => {
+    const fn = functions['telegram-agent-worker']
+    expect(fn.events).toContainEqual({
+      sqs: {
+        arn: { 'Fn::GetAtt': ['TelegramAnswerWorkerQueue', 'Arn'] },
+        batchSize: 1,
+        functionResponseType: 'ReportBatchItemFailures',
+        maximumConcurrency: 5,
+      },
+    })
+    expect(fn.reservedConcurrency).toBe(8)
+    expect(resources.TelegramAnswerWorkerQueue.Properties.FifoQueue).toBeFalsy()
+    expect(
+      resources.TelegramAnswerWorkerQueue.Properties.VisibilityTimeout,
+    ).toBeGreaterThanOrEqual(timeout('telegram-agent-worker') * 6)
+    expect(statements('TelegramAgentWorkerRole')).toContainEqual({
+      Effect: 'Allow',
+      Action: ['sqs:SendMessage'],
+      Resource: [{ 'Fn::GetAtt': ['TelegramAnswerWorkerQueue', 'Arn'] }],
+    })
+  })
 
   test.each(['telegram-reply-worker', 'telegram-agent-worker'])(
     'lease outlives the %s Lambda timeout',
@@ -352,14 +374,17 @@ describe('failure alerts', () => {
     )
   })
 
-  test.each(workers)('alerts on the first message in the %s DLQ', (worker) => {
-    const dlq = 'Telegram' + worker + 'WorkerDlq'
-    expect(resources[dlq + 'Alarm'].Properties).toMatchObject({
-      ...alert,
-      MetricName: 'ApproximateNumberOfMessagesVisible',
-      Dimensions: [
-        { Name: 'QueueName', Value: { 'Fn::GetAtt': [dlq, 'QueueName'] } },
-      ],
-    })
-  })
+  test.each([...workers, 'Answer'])(
+    'alerts on the first message in the %s DLQ',
+    (worker) => {
+      const dlq = 'Telegram' + worker + 'WorkerDlq'
+      expect(resources[dlq + 'Alarm'].Properties).toMatchObject({
+        ...alert,
+        MetricName: 'ApproximateNumberOfMessagesVisible',
+        Dimensions: [
+          { Name: 'QueueName', Value: { 'Fn::GetAtt': [dlq, 'QueueName'] } },
+        ],
+      })
+    },
+  )
 })

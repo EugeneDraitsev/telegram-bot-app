@@ -45,6 +45,27 @@ Resources:
             - Arn
         maxReceiveCount: 5
 
+  TelegramAnswerWorkerDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ${self:custom.answerWorkerDlqName}
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  TelegramAnswerWorkerQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ${self:custom.answerWorkerQueueName}
+      MessageRetentionPeriod: 345600
+      VisibilityTimeout: 4680
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn:
+          Fn::GetAtt:
+            - TelegramAnswerWorkerDlq
+            - Arn
+        maxReceiveCount: 5
+
   TelegramActivityWorkerDlq:
     Type: AWS::SQS::Queue
     Properties:
@@ -254,6 +275,29 @@ Resources:
           Value:
             Fn::GetAtt:
               - TelegramAgentWorkerDlq
+              - QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - Ref: WorkerFailureAlertsTopic
+
+  TelegramAnswerWorkerDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ${self:service}-${sls:stage}-answer-worker-dlq-not-empty
+      AlarmDescription: Answer worker DLQ contains a message.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value:
+            Fn::GetAtt:
+              - TelegramAnswerWorkerDlq
               - QueueName
       Statistic: Maximum
       Period: 60

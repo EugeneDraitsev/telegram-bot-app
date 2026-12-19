@@ -10,7 +10,7 @@ flowchart TB
   ADMIN@{ icon: "logos:aws-api-gateway", label: "Admin API<br/>Telegram login", h: 38 }
   BOT@{ icon: "logos:aws-lambda", label: "Webhook<br/>Bun AOT · ARM64", h: 40 }
   CFG@{ icon: "logos:aws-dynamodb", label: "AI access<br/>owner + chat admin", h: 36 }
-  Q@{ icon: "logos:aws-sqs", label: "Three FIFO queues<br/>with dead letters", h: 40 }
+  Q@{ icon: "logos:aws-sqs", label: "Three ingress FIFOs<br/>+ answer queue", h: 40 }
   W@{ icon: "logos:aws-lambda", label: "Activity · Reply · Agent<br/>Bun AOT · ARM64", h: 44 }
   CRON@{ icon: "logos:aws-eventbridge", label: "Currency digest<br/>weekdays at 09:00<br/>and 17:00 UTC", h: 36 }
   AI["AI and APIs"]:::ext
