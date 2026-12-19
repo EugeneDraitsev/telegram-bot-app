@@ -279,6 +279,13 @@ Docker must be running. Start Serverless Offline and its ElasticMQ container:
 bun run start
 ```
 
+The local webhook accepts POST requests at `http://localhost:4000/local/`.
+Serverless Offline runs the handlers in Node.js. Both `/s` and `/x` invoke
+the local Sharp renderer on port 3002. The AOT build is optional.
+Use test credentials and data. Telegram, DynamoDB and Redis can still reach
+real services with the default configuration.
+Stop with `Ctrl+C` so Serverless can remove ElasticMQ cleanly.
+
 Outside AWS, video trimming and voice encoding use `ffmpeg` on `PATH`;
 point `FFMPEG_PATH` at a binary to override that.
 
@@ -308,8 +315,6 @@ Configure these deployment values:
 The Lambda role can only scan the chat configuration/statistics tables and
 read or update the configuration table. It has no Redis, queue, model, or bot
 token access.
-
-Stop with `Ctrl+C` so Serverless can remove ElasticMQ cleanly.
 
 ## Checks
 
@@ -352,7 +357,8 @@ On Linux arm64, `bun run aot:package` produces `.layers/aot/layer.zip`
 (the exact Bun runtime and executable bootstrap) and `webhook.zip` (the AOT
 program including the AWS SDK). Keep these two artifacts together.
 `standalone.zip` contains a self-contained executable built with `--trim`.
-The Bun AOT workflow builds all three archives without AWS permissions.
+Run the Bun AOT webhook experiment manually from GitHub Actions to build
+all three archives without AWS permissions. Pushes do not trigger this workflow.
 The additional `reply.aot` artifact is a test harness with mocked providers
 and must stay out of deployment packages.
 The experimental runtime supports only the webhook's async handler and the

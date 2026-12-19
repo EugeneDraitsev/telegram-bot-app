@@ -2,13 +2,6 @@ name: Bun AOT webhook experiment
 
 on:
   workflow_dispatch:
-  push:
-    branches-ignore:
-      - main
-    paths:
-      - '.github/workflows/aot.yml'
-      - '.bun-version'
-      - 'tools/aot/**'
 
 permissions:
   contents: read

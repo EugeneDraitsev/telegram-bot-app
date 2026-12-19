@@ -25,6 +25,8 @@ node_modules
 
 *.iml
 .serverless
+# Serverless Offline workers on Windows can lack a temp directory.
+/undefined/temp/tsx-*/
 .layers
 .webpack
 yarn-error.log

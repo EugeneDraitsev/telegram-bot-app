@@ -7,9 +7,10 @@ export const getDailyStatistics = async (
   const message = `24h ${chatName} chat statistics: ${getChatStatisticsUrl(chatId)}`
 
   try {
-    const image = await renderSharpImage({
-      queryStringParameters: { chatId },
-    })
+    const image = await renderSharpImage(
+      { queryStringParameters: { chatId } },
+      { customEndpoint: true },
+    )
     return { image, message }
   } catch (error) {
     logger.warn({ chatId, error }, 'statistics.image_failed')
