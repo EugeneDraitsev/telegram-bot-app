@@ -315,7 +315,7 @@ Stop with `Ctrl+C` so Serverless can remove ElasticMQ cleanly.
 
 ```sh
 bun run audit
-bun run biome
+bun run check
 bun run tsc
 bun test
 bun run build
@@ -324,6 +324,26 @@ bun run build
 Lambda bundles use Serverless Framework 4's built-in esbuild support. The
 separate `serverless-esbuild` plugin and its transitive `braces` dependency are
 not needed. `bun run audit` runs the full audit without advisory exclusions.
+
+Use the Bun version in `.bun-version` for installs and tests. Run `bun run fmt`
+to apply formatting and import sorting. Tests use Bun's built-in test runner
+and mocks from `bun:test`. The TypeScript check still uses `tsc`.
+
+Keep the webhook small by declaring non-agent command names in
+`src/telegram-bot/reply-command-names.ts`. Register the implementations only
+through `setup-reply-commands.ts`. The dispatch test checks that they match.
+
+### Bun AOT experiment
+
+The deployed functions still use Node.js 24 on arm64. Run `bun run aot:smoke`
+to compile the webhook for the current host and exercise it against a local
+Lambda Runtime API. No AWS credentials or Telegram calls are needed.
+
+On Linux arm64, `bun run aot:package` produces `.layers/aot/layer.zip`
+(the exact Bun runtime and executable bootstrap) and `webhook.zip` (the AOT
+program including the AWS SDK). Keep them together. The Bun AOT workflow
+builds the pair without AWS permissions. The experimental runtime supports
+only the webhook's async handler and the context fields it uses.
 
 ## Related projects
 
