@@ -237,10 +237,10 @@ describe('worker deadlines and delivery', () => {
       )
       // The loop budget stops new rounds, so one round can still run past it.
       // Its model call and the final answer take three attempts at most: the
-      // fallback runs once. Add both reply-gate attempts and a minute for
+      // fallback runs once. Add one reply-gate request and a minute for
       // loading and delivery.
       const workflowTimeoutMs =
-        REPLY_GATE_ROLE.timeoutMs * 2 +
+        REPLY_GATE_ROLE.timeoutMs +
         role.toolLoopBudgetMs +
         role.timeoutMs * 3 +
         toolRoundTimeoutMs +

@@ -60,16 +60,16 @@ const CLAUDE_FABLE_5_2 = 'claude-fable-5-2'
 const GPT_6_ASTRA = 'gpt-6-astra'
 const ASTRA_6_3_LOW = openai('gpt-6.3-astra', 'low')
 
-/** Engage/ignore decision on every eligible message: the hot path. */
-export const REPLY_GATE_ROLE: ModelRole = {
+/** One Decisions request for engagement and cyber risk. No generation fallback. */
+export const REPLY_GATE_ROLE = {
   primary: openai('gpt-6-luna', 'none'),
-  fallback: google('gemini-3.5-flash-lite'),
   timeoutMs: 15_000,
 }
 
 /** Command cyber classification and short refusals; never uses the chat role. */
 export const COMMAND_SAFETY_ROLE: ModelRole = {
-  ...REPLY_GATE_ROLE,
+  primary: REPLY_GATE_ROLE.primary,
+  fallback: google('gemini-3.5-flash-lite'),
   timeoutMs: 8_000,
 }
 

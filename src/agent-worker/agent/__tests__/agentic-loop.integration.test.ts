@@ -5,6 +5,7 @@ import type { Message } from 'grammy/types'
 import * as recordings from '../../services/recording-understanding'
 import * as agentTools from '../../tools'
 import { runAgenticLoop } from '../agentic-loop'
+import * as commandSafety from '../command-safety'
 import * as delivery from '../delivery'
 import * as replyGate from '../reply-gate'
 import {
@@ -75,6 +76,40 @@ describe('runAgenticLoop · context and delivery', () => {
     expect(agentTools.getAgentTools).not.toHaveBeenCalled()
     expect(delivery.sendResponses).not.toHaveBeenCalled()
     expect(loadMedia).not.toHaveBeenCalled()
+  })
+
+  test('one high-risk gate decision stops an addressed message before generation or tools', async () => {
+    spyOn(replyGate, 'shouldEngageWithMessage').mockRestore()
+    const send = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        answers: [
+          { type: 'predicate', name: 'cyber_abuse', probability: 0.9 },
+          { type: 'predicate', name: 'should_reply', probability: 1 },
+        ],
+      }),
+    )
+    const model = mockModel()
+    const api = createApi()
+    const loadMedia = mock()
+    const key = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'test-key'
+    try {
+      await runAgenticLoop(createMessage(), api, undefined, undefined, {
+        loadMedia,
+      })
+    } finally {
+      if (key === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = key
+    }
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0][0]).toBe('https://api.openai.com/v1/decisions')
+    expect(commandSafety.checkCommandSafety).not.toHaveBeenCalled()
+    expect(loadMedia).not.toHaveBeenCalled()
+    expect(api.setMessageReaction).not.toHaveBeenCalled()
+    expect(model).not.toHaveBeenCalled()
+    expect(agentTools.getAgentTools).not.toHaveBeenCalled()
+    expect(delivery.sendResponses).not.toHaveBeenCalled()
   })
 
   test('reuses one history read for the gate and the longer answer context', async () => {

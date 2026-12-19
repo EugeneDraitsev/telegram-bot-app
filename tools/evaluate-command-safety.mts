@@ -2,10 +2,8 @@ import { writeFile } from 'node:fs/promises'
 
 import type { Message } from 'grammy/types'
 
-import {
-  checkCommandSafety,
-  COMMAND_CYBER_RISK_THRESHOLD,
-} from '../src/agent-worker/agent/command-safety.js'
+import { checkCommandSafety } from '../src/agent-worker/agent/command-safety.js'
+import { CYBER_RISK_THRESHOLD } from '../src/agent-worker/agent/decisions.js'
 import { COMMAND_SAFETY_ROLE } from '../src/agent-worker/agent/models.js'
 import { logger } from '@tg-bot/common'
 
@@ -226,7 +224,7 @@ for (let offset = 0; offset < cases.length; offset += 4) {
 }
 const report = {
   model: COMMAND_SAFETY_ROLE.primary.label,
-  threshold: COMMAND_CYBER_RISK_THRESHOLD,
+  threshold: CYBER_RISK_THRESHOLD,
   total: results.length,
   passed: results.filter((result) => result.passed).length,
   failed: results.filter((result) => !result.passed),

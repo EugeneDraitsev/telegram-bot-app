@@ -67,9 +67,12 @@
   second in the Redis range, then use the full Telegram id to exclude the
   request and later messages before limiting the result. Apply the same rule
   to history tools. Album lookup must still find later siblings.
-- The reply gate uses chat and global memory plus the last 10 message previews.
-  Earlier mentions give context only. Classify the current request. The main
-  model sees up to 40 previews. A matched dynamic command skips the gate.
+- The reply gate sends one Decisions request with two predicates, `cyber_abuse`
+  and `should_reply`. Keep the current message, reply target, chat and global
+  memory, and up to 10 earlier previews separate. Earlier mentions give context
+  only. Require both a safe score and a positive reply decision. On refusal,
+  failure or malformed output, stay silent without retry or generation fallback.
+  The main model sees up to 40 previews. A matched dynamic command skips the gate.
 - Classify the stripped command, reply target and up to 10 earlier messages
   before adding generation instructions to the model input. Recheck new
   transcripts and video observations, including those from selected history.

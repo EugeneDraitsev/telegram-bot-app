@@ -42,10 +42,10 @@ dead-letter queues.
   </picture>
 </a>
 
-DynamoDB controls AI access. The reply gate uses memory and up to 10 earlier
-messages to decide whether to answer. Registered agent commands pass a safety
-check and skip this decision. Redis leases protect against duplicate replies
-during queue retries.
+DynamoDB controls AI access. One Decisions API call checks whether to reply
+and screens for cyber abuse using memory and up to 10 earlier messages.
+Registered agent commands skip the reply gate and get a separate safety check.
+Redis leases protect against duplicate replies during queue retries.
 
 <details>
 <summary>Message routing, command safety and live statistics diagrams</summary>
