@@ -1,19 +1,11 @@
-import { mock } from 'bun:test'
-const mockFetchBrentPrice = mock()
+import { spyOn } from 'bun:test'
 
-void mock.module('../brent', () => ({
-  fetchBrentPrice: mockFetchBrentPrice,
-}))
-
+import * as brent from '../brent'
 import { getRussianCurrencySection } from '../russian-currency'
 
 describe('getRussianCurrencySection', () => {
-  beforeEach(() => {
-    mockFetchBrentPrice.mockReset()
-  })
-
   test('formats ruble values with dollar prefix', async () => {
-    mockFetchBrentPrice.mockResolvedValue(79.54)
+    using price = spyOn(brent, 'fetchBrentPrice').mockResolvedValue(79.54)
 
     const section = await getRussianCurrencySection(
       Promise.resolve({
@@ -26,6 +18,7 @@ describe('getRussianCurrencySection', () => {
       }),
     )
 
+    expect(price).toHaveBeenCalledTimes(1)
     expect(section.rows).toEqual([
       { label: 'USD/RUB', value: '$73.37' },
       { label: 'EUR/RUB', value: '$84.15' },

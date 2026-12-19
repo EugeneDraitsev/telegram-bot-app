@@ -1,11 +1,11 @@
 {
   "name": "@tg-bot/agent-worker",
   "version": "1.0.0",
-  "license": "MIT",
+  "private": true,
   "sideEffects": false,
   "dependencies": {
     "@tg-bot/common": "workspace:*",
-    "ai": "^7.0.181",
+    "ai": "^7.1.15",
     "grammy": "^1.48.0",
     "zod": "^4.6.7"
   }

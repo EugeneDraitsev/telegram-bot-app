@@ -1,6 +1,6 @@
 # AWS serverless Telegram bot
 
-[![serverless](https://img.shields.io/badge/serveless-v4-blue)](http://www.serverless.com)
+[![serverless](https://img.shields.io/badge/serverless-v4-blue)](http://www.serverless.com)
 [![Deploy Latest Main](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/deploy.yml)
 [![CodeQL status](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/codeql.yml/badge.svg?branch=main&event=push)](https://github.com/EugeneDraitsev/telegram-bot-app/actions/workflows/codeql.yml)
 
@@ -11,7 +11,11 @@ and [Serverless Framework](https://github.com/serverless/serverless).
 
 ## Architecture
 
-Everything at a glance:
+All 12 Lambda functions run Bun AOT on AWS Graviton (ARM64) with the
+`provided.al2023` runtime. The webhook routes updates to FIFO queues. Separate
+workers record activity, reply to commands and run the agent. CloudWatch and SNS
+alert on ingress failures, configuration read errors, failed digests and
+dead-letter queues.
 
 <a href=".github/architecture-overview-light.svg">
   <picture>
@@ -20,10 +24,13 @@ Everything at a glance:
   </picture>
 </a>
 
+The agent uses OpenAI, Anthropic and Google Gemini. The service also calls
+Brave, YouTube, GIPHY, Tavily, OpenWeather and currency data providers.
+
 ### Message path
 
-How one Telegram update becomes a reply. Configuration, state and alarms are
-shown in the overview above:
+Each queue processes one message at a time per chat. Disabled chats skip the
+agent queue. Successful replies go back to the activity queue for history only.
 
 <a href=".github/architecture-message-path-light.svg">
   <picture>
@@ -32,23 +39,24 @@ shown in the overview above:
   </picture>
 </a>
 
-
 ### Command safety
 
-Agent commands pass the cyber check before the main model or tools:
+Registered agent commands skip the reply gate. The safety check runs before
+dynamic commands, chat generation and tools. New transcripts trigger a second
+check in context.
 
-<p align="center">
 <a href=".github/architecture-command-safety-light.svg">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/architecture-command-safety-dark.svg">
-    <img alt="Command cyber-safety flow" src=".github/architecture-command-safety-light.svg" width="480">
+    <img alt="Command cyber-safety flow" src=".github/architecture-command-safety-light.svg">
   </picture>
 </a>
-</p>
 
 ### Statistics and live UI
 
-What the activity worker writes and how the stats page stays live:
+`/s` sends a 24-hour chart and a signed link. The statistics page verifies
+access through the WebSocket API, then receives the initial snapshot and live
+updates. The activity worker skips broadcasts when it finds no subscribers.
 
 <a href=".github/architecture-stats-ui-light.svg">
   <picture>
@@ -149,8 +157,7 @@ lambda once the generation slot is claimed. The clip is also centre-cropped to
 the 9:16 or 16:9 frame the generation was asked for, because Omni outputs
 nothing else and would otherwise re-frame a square video note on its own.
 Padding is avoided on purpose: a generator copies black bars into its output.
-The ffmpeg layer is built by `bun run prepare:ffmpeg-layer`, which `build` and
-`deploy` run for you.
+The `build` and `deploy` scripts prepare the Sharp and FFmpeg layers automatically.
 
 Delivery uses Telegram's native media methods with document fallback. Google
 media calls use `GEMINI_API_KEY`
@@ -273,27 +280,38 @@ timing (9 frames of 200 ms at `size: auto`).
 
 ## Local development
 
-Docker must be running. Start Serverless Offline and its ElasticMQ container:
+Install the Bun version in `.bun-version`, Node.js 24 for the Serverless CLI
+and Docker for ElasticMQ. Set up test credentials before starting the bot.
+Telegram, DynamoDB, Redis and model providers can still reach live services.
+
+```sh
+bun install --frozen-lockfile
+```
+
+Start Serverless Offline and its local FIFO queues with
 
 ```sh
 bun run start
 ```
 
-The local webhook accepts POST requests at `http://localhost:4000/local/`.
-Serverless Offline runs the handlers in Node.js. Both `/s` and `/x` invoke
-the local Sharp renderer on port 3002. The AOT build is optional.
-Use test credentials and data. Telegram, DynamoDB and Redis can still reach
-real services with the default configuration.
-Stop with `Ctrl+C` so Serverless can remove ElasticMQ cleanly.
+This compiles the Lambda entry point for your machine. Serverless Offline
+hosts a small Node.js adapter that forwards each invocation to a fresh Bun
+AOT process over a loopback Lambda Runtime API. Restart after editing handler
+code to recompile. AWS can reuse a process across multiple invocations.
 
-Outside AWS, video trimming and voice encoding use `ffmpeg` on `PATH`;
-point `FFMPEG_PATH` at a binary to override that.
+POST Telegram updates to `http://localhost:4000/local/` with the
+`X-Telegram-Bot-Api-Secret-Token` header. The reply worker invokes the local
+Sharp renderer on port 3002 for `/s`, `/x` and currency charts.
+Stop with `Ctrl+C` so Serverless can shut down ElasticMQ.
+
+Outside AWS, video trimming and voice encoding use `ffmpeg` on `PATH`.
+Set `FFMPEG_PATH` to use a specific binary.
 
 During `serverless-offline`, the read-only chat authorization gates are open,
 FIFO deduplication ids include a nonce, and Redis worker leases are bypassed.
 This lets the same Telegram `message_id` run repeatedly without reading the
-production chat-configuration table. The framework alone sets `IS_OFFLINE`;
-deployed Lambdas never receive it. Configuration writes are not emulated.
+production chat-configuration table. The adapter sets `IS_OFFLINE` only for
+local invocations. Configuration writes are not emulated.
 
 ## Owner admin API
 
@@ -323,73 +341,41 @@ bun run audit
 bun run check
 bun run tsc
 bun test
-bun run build
+bun run aot:smoke
 ```
 
-Lambda bundles use Serverless Framework 4's built-in esbuild support. The
-separate `serverless-esbuild` plugin and its transitive `braces` dependency are
-not needed. `bun run audit` runs the full audit without advisory exclusions.
-
-Use the Bun version in `.bun-version` for installs and tests. Run `bun run fmt`
-to apply formatting and import sorting. Tests use Bun's built-in test runner
-and mocks from `bun:test`. The TypeScript check still uses `tsc`.
+Use `bun run fmt` to apply formatting and import sorting. Unit tests use
+`bun:test`. The AOT smoke test requires FFmpeg and uses synthetic events
+with local substitutes for AWS, Redis, Telegram and external providers.
+It checks warm webhook reuse, FIFO routing for every registered command,
+SQS workers, admin and WebSocket requests, chart rendering, duplicate
+delivery, the scheduled digest and video trimming. The agent test stops
+at the access check. Two renderer failures exercise the text fallbacks.
 
 Keep the webhook small by declaring non-agent command names in
-`src/telegram-bot/reply-command-names.ts`. Register the implementations only
+`src/telegram-bot/reply-command-names.ts`. Register implementations only
 through `setup-reply-commands.ts`. The dispatch test checks that they match.
 
-### Bun AOT experiment
+## Build and deployment
 
-The deployed functions still use Node.js 24 on arm64. Run `bun run aot:smoke`
-for compiled programs or `bun run aot:standalone` for standalone binaries.
-Both run the webhook against a local Lambda Runtime API, verify FIFO dispatch
-for every registered command, then feed the captured messages to a separately
-compiled reply worker. The worker runs each reply handler and serializes
-Telegram requests. The checks include real Sharp PNGs for `/s`, `/x` and
-currency, a private metrics widget, text fallbacks and duplicate delivery.
-The two renderer failures in the logs are intentional.
+`bun run build` prepares the two native layers, compiles the bot with
+`bun compile` and packages the Serverless stack. Each Lambda uses the same
+`.layers/aot/lambdas.zip` with an executable `bootstrap` and chart fonts.
+The Lambda Runtime API client in `tools/aot/runtime.mts` loads the handler
+selected by `_HANDLER` once per execution environment. Each function retains
+its own IAM role, environment and limits. Only the renderer mounts Sharp.
+The agent and video trimmer mount FFmpeg.
 
-The tests use synthetic data and local substitutes for Telegram, AWS, Redis
-and external providers. They stop at the queue for agent commands. The
-renderer runs outside the compiled programs. No cloud credentials are needed.
+GitHub Actions builds on Linux ARM64 and runs the AOT smoke test as part of
+packaging. It also starts the unpacked executable outside the repository and
+checks that the pinned Sharp layer renders a PNG. On other platforms, `bun run build` uses Docker with Linux ARM64
+support for compilation. Emulation can take several minutes. Local development
+with `bun run start` compiles directly for the host.
 
-On Linux arm64, `bun run aot:package` produces `.layers/aot/layer.zip`
-(the exact Bun runtime and executable bootstrap) and `webhook.zip` (the AOT
-program including the AWS SDK). Keep these two artifacts together.
-`standalone.zip` contains a self-contained executable built with `--trim`.
-Run the Bun AOT webhook experiment manually from GitHub Actions to build
-all three archives without AWS permissions. Pushes do not trigger this workflow.
-The additional `reply.aot` artifact is a test harness with mocked providers
-and must stay out of deployment packages.
-The experimental runtime supports only the webhook's async handler and the
-context fields it uses.
-
-To benchmark the same revision, run `bun run build` and put all three Linux
-archives in `.layers/aot/`. Use the AWS CLI and SDK with the same account.
-`bun run aot:benchmark --run` creates three temporary 512 MB arm64 functions,
-one layer, a private S3 bucket and an execution role without attached policies
-in eu-central-1. It makes 180 billable invocations, then deletes the resources.
-If interrupted, use the printed `tg-bun-probe-` name to identify any leftovers.
-
-The probe sends a synthetic Telegram update without a message. It exercises
-webhook startup, authentication and parsing, with no queue writes, model
-calls or live bot credentials. Each function receives 20 rounds of three
-calls. An environment variable changes between rounds. Lambda REPORT lines
-identify actual cold starts. Output pairs are p50 and p95. Total time is
-initialization plus handler duration and excludes API Gateway and transit.
-
-The initial comparison with Bun 1.5.0 on the slim webhook measured 20 cold
-and 40 warm calls per variant. Each row uses the same 512 MB allocation.
-
-| Runtime | Cold total p50 / p95 (ms) | Warm total p50 / p95 (ms) | Peak memory p50 (MB) |
-| --- | ---: | ---: | ---: |
-| Node.js 24 | 293.55 / 383.92 | 1.88 / 2.11 | 102 |
-| Bun standalone | 310.41 / 322.41 | 1.14 / 1.28 | 58 |
-| Bun layer | 327.12 / 395.55 | 1.14 / 1.36 | 60 |
-
-Median warm billed time was 2 ms for all three. The small cold sample and
-absence of real message traffic limit what these results say about tail
-latency and costs in production.
+Pushes to `main` trigger **Deploy Latest Main**. The workflow runs
+`bun run deploy`, which validates the configuration, prepares the binary
+and layers, resolves the bot identity with Telegram and deploys the stack.
+The workflow can also be started manually for the latest `main`.
 
 ## Related projects
 

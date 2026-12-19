@@ -1,67 +1,42 @@
-import { setSystemTime, vi } from 'bun:test'
+import { mock, setSystemTime, spyOn } from 'bun:test'
 
 import { yasnyfy } from '../yasno'
 
-describe('yasnyfy should works as designed', () => {
+describe('yasnyfy', () => {
   afterEach(() => {
-    vi.useRealTimers()
+    setSystemTime()
+    mock.restore()
   })
 
-  test('yasnyfy should properly work with hardcoded values', () => {
-    vi.useFakeTimers()
-    setSystemTime(new Date(2018, 10, 10))
-
-    expect(yasnyfy('тест')).toEqual('\n\\>20!8\n\\>тест\nЯсно')
-    expect(yasnyfy('')).toEqual('\n\\>20!8\nЯсно')
+  test.each([
+    ['2016-11-10', '2016', 'Ясна'],
+    ['2017-11-10', '2k17', 'Ясно'],
+    ['2018-11-10', '20!8', 'Ясно'],
+    ['2019-11-10', '2k19', 'Ясно'],
+    ['2019-04-01', '1 Апреля 19 года', 'Ясно😐'],
+    ['2021-11-10', '2️⃣0️⃣2️⃣1️⃣', 'Ясно'],
+  ])('formats quoted and empty messages on %s', (date, year, reply) => {
+    setSystemTime(new Date(date + 'T12:00:00Z'))
+    expect(yasnyfy('тест')).toBe(`\n\\>${year}\n\\>тест\n${reply}`)
+    expect(yasnyfy('')).toBe(`\n\\>${year}\n${reply}`)
   })
 
-  test('yasnyfy should properly work with ordinary values', () => {
-    vi.useFakeTimers()
-    setSystemTime(new Date(2017, 10, 10))
-
-    expect(yasnyfy('тест')).toEqual('\n\\>2k17\n\\>тест\nЯсно')
-    expect(yasnyfy('')).toEqual('\n\\>2k17\nЯсно')
-
-    setSystemTime(new Date(2019, 10, 10))
-    expect(yasnyfy('тест')).toEqual('\n\\>2k19\n\\>тест\nЯсно')
-    expect(yasnyfy('')).toEqual('\n\\>2k19\nЯсно')
-
-    setSystemTime(new Date(2021, 10, 10))
-    expect(yasnyfy('тест')).toEqual('\n\\>2️⃣0️⃣2️⃣1️⃣\n\\>тест\nЯсно')
-    expect(yasnyfy('')).toEqual('\n\\>2️⃣0️⃣2️⃣1️⃣\nЯсно')
-
-    setSystemTime(new Date(2022, 10, 10))
-    const result = yasnyfy('тест')
-    expect(
-      result.includes('² ⁰ ² ²') || result.includes('２０２２'),
-    ).toBeTruthy()
-
-    setSystemTime(new Date(2023, 10, 10))
-    const result2023 = yasnyfy('тест')
-    expect(
-      result2023.includes('||202 :3||') ||
-        result2023.includes('||2023||') ||
-        result2023.includes('||MMXXIII||') ||
-        result2023.includes('023\\.M3||'),
-    ).toBeTruthy()
+  test('uses the Imperial date for 2020', () => {
+    setSystemTime(new Date('2020-11-10T12:00:00Z'))
+    expect(yasnyfy('тест')).toMatch(/^\n\\>0 \d{3} 020\\\.M3\n\\>тест\nЯсно$/)
+    expect(yasnyfy('')).toMatch(/^\n\\>0 \d{3} 020\\\.M3\nЯсно$/)
   })
 
-  test('yasnyfy should properly work with warhammer values', () => {
-    setSystemTime(new Date(2020, 10, 10))
-    expect(yasnyfy('тест').slice(9)).toEqual('020\\.M3\n\\>тест\nЯсно')
-    expect(yasnyfy('').slice(9)).toEqual('020\\.M3\nЯсно')
-  })
-
-  test('yasnyfy should fallback to default value', () => {
-    setSystemTime(new Date(2016, 10, 10))
-    expect(yasnyfy('тест')).toEqual('\n\\>2016\n\\>тест\nЯсна')
-    expect(yasnyfy('')).toEqual('\n\\>2016\nЯсна')
-  })
-
-  test('yasnyfy should properly work at 1st of april', () => {
-    setSystemTime(new Date(2019, 3, 1, 16, 0))
-
-    expect(yasnyfy('тест')).toEqual('\n\\>1 Апреля 19 года\n\\>тест\nЯсно😐')
-    expect(yasnyfy('')).toEqual('\n\\>1 Апреля 19 года\nЯсно😐')
+  test.each([
+    [2022, 0, '² ⁰ ² ²'],
+    [2022, 0.5, '２０２２'],
+    [2023, 0, '||202 :3||'],
+    [2023, 0.25, '||2023||'],
+    [2023, 0.5, '||MMXXIII||'],
+    [2023, 0.75, '023\\.M3||'],
+  ] as const)('selects the %i variant at %f', (year, value, expected) => {
+    setSystemTime(new Date(`${year}-11-10T12:00:00Z`))
+    spyOn(Math, 'random').mockReturnValue(value)
+    expect(yasnyfy('тест')).toContain(expected)
   })
 })

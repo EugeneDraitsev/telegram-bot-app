@@ -3,9 +3,13 @@ useDotenv: true
 
 params:
   default:
+    runtime: provided.al2023
     chatConfigurationTableName: ${self:service}-${sls:stage}-chat-configuration
     chatUserStatisticsTableName: ${self:service}-${sls:stage}-chat-user-statistics
     chatEventsTableName: ${self:service}-${sls:stage}-chat-events
+  local:
+    runtime: nodejs24.x
+    handler: tools/aot/offline.handler
   prod:
     chatConfigurationTableName: chat-configuration
     chatUserStatisticsTableName: chat-user-statistics
@@ -17,7 +21,7 @@ provider:
   region: eu-central-1
   memorySize: 512
   timeout: 30
-  runtime: ${self:custom.runtimeByStage.${sls:stage}, 'nodejs24.x'}
+  runtime: ${param:runtime}
   architecture: arm64
   versionFunctions: false
   logRetentionInDays: 30
@@ -43,7 +47,7 @@ provider:
 functions:
   telegram-bot:
     timeout: 10
-    handler: src/telegram-bot/index.default
+    handler: ${param:handler, 'telegram-bot'}
     role:
       Fn::GetAtt:
         - TelegramIngressRole
@@ -64,7 +68,7 @@ functions:
           method: post
 
   telegram-admin-api:
-    handler: src/admin-api/index.default
+    handler: ${param:handler, 'telegram-admin-api'}
     role:
       Fn::GetAtt:
         - TelegramAdminApiRole
@@ -95,7 +99,7 @@ functions:
           method: patch
 
   telegram-reply-worker:
-    handler: src/telegram-bot/telegram-reply-worker.default
+    handler: ${param:handler, 'telegram-reply-worker'}
     role:
       Fn::GetAtt:
         - TelegramReplyWorkerRole
@@ -130,7 +134,7 @@ functions:
       TAVILY_API_KEY: ${env:TAVILY_API_KEY}
 
   telegram-agent-worker:
-    handler: src/agent-worker/index.default
+    handler: ${param:handler, 'telegram-agent-worker'}
     role:
       Fn::GetAtt:
         - TelegramAgentWorkerRole
@@ -162,7 +166,7 @@ functions:
       GIPHY_API_KEY: ${env:GIPHY_API_KEY}
 
   telegram-activity-worker:
-    handler: src/telegram-bot/activity-worker.default
+    handler: ${param:handler, 'telegram-activity-worker'}
     role:
       Fn::GetAtt:
         - TelegramActivityWorkerRole
@@ -183,7 +187,7 @@ functions:
       WEBSOCKET_BROADCAST_FUNCTION_NAME: ${self:service}-${sls:stage}-websocket-broadcast-stats
 
   currency-scheduler:
-    handler: src/telegram-bot/currency-scheduler.default
+    handler: ${param:handler, 'currency-scheduler'}
     role:
       Fn::GetAtt:
         - CurrencySchedulerRole
@@ -205,22 +209,20 @@ functions:
           rate: cron(0 9,17 ? * MON-FRI *)
 
   sharp-renderer:
-    handler: src/sharp-renderer/index.default
+    handler: ${param:handler, 'sharp-renderer'}
     role:
       Fn::GetAtt:
         - SharpRendererRole
         - Arn
-    package:
-      patterns:
-        - fonts/**
     layers:
       - Ref: SharpRendererLambdaLayer
     environment:
       FONTCONFIG_PATH: "./fonts"
+      NODE_PATH: /opt/nodejs/node_modules
     memorySize: 1536
 
   video-trimmer:
-    handler: src/video-trimmer/index.default
+    handler: ${param:handler, 'video-trimmer'}
     role:
       Fn::GetAtt:
         - VideoTrimmerRole
@@ -233,7 +235,7 @@ functions:
       TOKEN: ${env:TOKEN}
 
   websocket-connect:
-    handler: src/websockets/index.connect
+    handler: ${param:handler, 'websocket-connect'}
     role:
       Fn::GetAtt:
         - WebsocketConnectRole
@@ -243,7 +245,7 @@ functions:
           route: $connect
 
   websocket-disconnect:
-    handler: src/websockets/index.disconnect
+    handler: ${param:handler, 'websocket-disconnect'}
     role:
       Fn::GetAtt:
         - WebsocketDisconnectRole
@@ -255,7 +257,7 @@ functions:
   # Stats links are posted in chats and run uncached DynamoDB queries; the
   # caps keep a flood from taking concurrency the webhook ingress needs.
   websocket-stats:
-    handler: src/websockets/index.stats
+    handler: ${param:handler, 'websocket-stats'}
     reservedConcurrency: 5
     role:
       Fn::GetAtt:
@@ -268,7 +270,7 @@ functions:
           route: stats
 
   websocket-broadcast-stats:
-    handler: src/websockets/index.broadcastStats
+    handler: ${param:handler, 'websocket-broadcast-stats'}
     reservedConcurrency: 5
     role:
       Fn::GetAtt:
@@ -289,8 +291,7 @@ plugins:
   - serverless-offline-sqs
   - serverless-offline
 
-package:
-  individually: true
+package: ${self:custom.packaging.${sls:stage}, self:custom.packaging.default}
 
 layers:
   sharpRenderer:
@@ -307,25 +308,13 @@ layers:
       - arm64
 
 build:
-  esbuild:
-    target: node24
-    platform: node
-    format: esm
-    sourcemap: false
-    outExtension:
-      .js: .mjs
-    banner:
-      js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
-    external: &lambdaExternals
-      - sharp
-      - "@aws-sdk/client-apigatewaymanagementapi"
-      - "@aws-sdk/client-dynamodb"
-      - "@aws-sdk/client-lambda"
-      - "@aws-sdk/client-sqs"
-      - "@aws-sdk/lib-dynamodb"
-    exclude: *lambdaExternals
+  esbuild: false
 
 custom:
+  packaging:
+    default:
+      artifact: .layers/aot/lambdas.zip
+    local: {}
   replyWorkerQueueName: ${self:service}-${sls:stage}-reply-worker-jobs.fifo
   agentWorkerQueueName: ${self:service}-${sls:stage}-agent-worker-jobs.fifo
   activityWorkerQueueName: ${self:service}-${sls:stage}-activity-worker-jobs.fifo
@@ -337,8 +326,6 @@ custom:
     local: http://localhost:9324
   sqsAccountIdByStage:
     local: '000000000000'
-  runtimeByStage:
-    local: nodejs24.x
   runtimeChatUserStatisticsTableNameByStage:
     local: chat-user-statistics
   runtimeChatEventsTableNameByStage:

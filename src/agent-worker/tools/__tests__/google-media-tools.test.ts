@@ -52,26 +52,20 @@ const requestVideo: MediaBuffer = {
 
 describe('Google media agent tools', () => {
   beforeEach(() => {
-    mockGenerateOmniVideo.mockReset()
-    mockGenerateOmniVideo.mockResolvedValue({
+    mockGenerateOmniVideo.mockReset().mockResolvedValue({
       buffer: Buffer.from('video'),
       mimeType: 'video/mp4',
     })
-    mockGenerateLyriaMusic.mockReset()
-    mockGenerateLyriaMusic.mockResolvedValue({
+    mockGenerateLyriaMusic.mockReset().mockResolvedValue({
       buffer: Buffer.from('music'),
       mimeType: 'audio/mpeg',
       text: '[Verse]\nhello',
     })
-    mockPrepareOmniMedia.mockClear()
-    mockPrepareOmniMedia.mockImplementation((media) => media ?? [])
-    mockShortenOmniVideos.mockClear()
-    mockShortenOmniVideos.mockImplementation(async (media) => media)
+    mockPrepareOmniMedia.mockReset().mockImplementation((media) => media ?? [])
+    mockShortenOmniVideos.mockReset().mockImplementation(async (media) => media)
 
-    mockGetLyriaRetryTimeoutMs.mockClear()
-    mockGetLyriaRetryTimeoutMs.mockReturnValue(300_000)
-    mockPrepareLyriaMedia.mockClear()
-    mockPrepareLyriaMedia.mockImplementation((media) => media ?? [])
+    mockGetLyriaRetryTimeoutMs.mockReset().mockReturnValue(300_000)
+    mockPrepareLyriaMedia.mockReset().mockImplementation((media) => media ?? [])
   })
 
   test('allows longer music generation without changing the video budget', () => {
@@ -160,61 +154,40 @@ describe('Google media agent tools', () => {
     )
   })
 
-  test('discloses a rebuilt video in the caption', async () => {
-    mockGenerateOmniVideo.mockResolvedValue({
-      buffer: Buffer.from('video'),
-      mimeType: 'video/mp4',
-      fromFrames: true,
-    })
-
-    const responses = await runWithToolContext(
-      message,
-      [requestVideo],
-      async () => {
-        await generateVideoTool.execute({
-          prompt: 'Continue the scene',
-          caption: 'Машина едет ночью.',
-          frameFallbackNote: 'Собрал по двум кадрам твоего видео.',
-        })
-        return getCollectedResponses()
-      },
-    )
-
-    // A terminal tool ends the loop, so the note has to ride the caption.
-    expect(responses[0]).toEqual(
-      expect.objectContaining({
-        caption: 'Машина едет ночью.\n\nСобрал по двум кадрам твоего видео.',
-      }),
-    )
-  })
-
-  test('falls back to its own note when the model gave none', async () => {
-    mockGenerateOmniVideo.mockResolvedValue({
-      buffer: Buffer.from('video'),
-      mimeType: 'video/mp4',
-      fromFrames: true,
-    })
-
-    const responses = await runWithToolContext(
-      message,
-      [requestVideo],
-      async () => {
-        await generateVideoTool.execute({
-          prompt: 'Continue the scene',
-          caption: 'A car at night.',
-        })
-        return getCollectedResponses()
-      },
-    )
-
-    expect(responses[0]).toEqual(
-      expect.objectContaining({
-        caption: expect.stringContaining(
-          'Rebuilt from the first and last frame',
-        ),
-      }),
-    )
-  })
+  test.each([
+    [
+      'Машина едет ночью.',
+      'Собрал по двум кадрам твоего видео.',
+      'Машина едет ночью.\n\nСобрал по двум кадрам твоего видео.',
+    ],
+    [
+      'A car at night.',
+      undefined,
+      expect.stringContaining('Rebuilt from the first and last frame'),
+    ],
+  ] as const)(
+    'discloses a rebuilt video in the caption "%s"',
+    async (caption, frameFallbackNote, expected) => {
+      mockGenerateOmniVideo.mockResolvedValue({
+        ...requestVideo,
+        fromFrames: true,
+        mimeType: 'video/mp4',
+      })
+      const responses = await runWithToolContext(
+        message,
+        [requestVideo],
+        async () => {
+          await generateVideoTool.execute({
+            prompt: 'Continue the scene',
+            caption,
+            frameFallbackNote,
+          })
+          return getCollectedResponses()
+        },
+      )
+      expect(responses[0]).toMatchObject({ caption: expected })
+    },
+  )
 
   test('crops a trimmed input video to the orientation it will generate', async () => {
     await runWithToolContext(message, [requestVideo], () =>

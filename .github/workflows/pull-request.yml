@@ -11,12 +11,14 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+
+      - run: bun install --frozen-lockfile
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -24,7 +26,6 @@ jobs:
           aws-region: eu-central-1
           role-session-name: telegram-bot-pr-${{ github.run_id }}
 
-      - run: bun install --frozen-lockfile
       - run: bun run audit
       - run: bun run check
       - run: bun run tsc
@@ -53,3 +54,14 @@ jobs:
           UPSTASH_REDIS_TOKEN: ci-placeholder
           TAVILY_API_KEY: ci-placeholder
           GIPHY_API_KEY: ci-placeholder
+      - name: Verify the packaged Lambda runtime and executable
+        run: |
+          unzip -q .serverless/sharpRenderer.zip -d "$RUNNER_TEMP/sharp"
+          diff -qr -x .bin -x .package-lock.json .layers/sharp/nodejs/node_modules "$RUNNER_TEMP/sharp/nodejs/node_modules"
+          jq -e '
+            [.Resources[] | select(.Type == "AWS::Lambda::Function") | .Properties]
+            | length == 12 and all(
+                .Runtime == "provided.al2023" and .Architectures == ["arm64"]
+                and .FunctionName == ("telegram-prod-" + .Handler)
+                and (.Code.S3Key | endswith("/lambdas.zip"))
+              )' .serverless/cloudformation-template-update-stack.json

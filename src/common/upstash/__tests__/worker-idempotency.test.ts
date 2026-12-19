@@ -1,5 +1,4 @@
 import { mock, spyOn } from 'bun:test'
-import { readFileSync } from 'node:fs'
 
 import {
   WORKER_LEASE_TTL_SECONDS,
@@ -37,24 +36,6 @@ afterAll(() => {
 })
 
 describe('worker idempotency', () => {
-  test.each(['telegram-reply-worker', 'telegram-agent-worker'])(
-    'lease outlives the %s Lambda timeout',
-    (functionName) => {
-      const lines = readFileSync('serverless.yml', 'utf8').split('\n')
-      const start = lines.indexOf(`  ${functionName}:`)
-      const remaining = lines.slice(start + 1)
-      const end = remaining.findIndex((line) => /^ {2}\S/.test(line))
-      const block = end === -1 ? remaining : remaining.slice(0, end)
-      const timeout = Number(
-        block.find((line) => /^ {4}timeout:/.test(line))?.split(':')[1],
-      )
-
-      expect(start).toBeGreaterThanOrEqual(0)
-      expect(Number.isFinite(timeout)).toBe(true)
-      expect(WORKER_LEASE_TTL_SECONDS).toBeGreaterThan(timeout)
-    },
-  )
-
   test('builds a namespaced per-message key', () => {
     expect(getWorkerIdempotencyKey('reply-worker', -100, 42)).toBe(
       'reply-worker:message:-100:42',

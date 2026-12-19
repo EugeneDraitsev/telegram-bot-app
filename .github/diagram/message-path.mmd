@@ -1,49 +1,38 @@
 ---
 config:
   layout: elk
-  flowchart:
-    wrappingWidth: 160
-    nodeSpacing: 16
-    rankSpacing: 24
   elk:
     mergeEdges: true
     nodePlacementStrategy: BRANDES_KOEPF
 ---
 flowchart TB
-  TGIN@{ icon: "logos:telegram", label: "Telegram update", h: 42 }
-  BOT@{ icon: "logos:aws-lambda", label: "telegram-bot · webhook ingress<br/>routing only · never waits for AI", h: 40 }
+  T@{ icon: "logos:telegram", label: "Incoming message", h: 36 }
+  BOT@{ icon: "logos:aws-lambda", label: "Bun AOT webhook · verify<br/>check access · await SQS", h: 38 }
+  ACTQ@{ icon: "logos:aws-sqs", label: "Activity FIFO", h: 30 }
+  REPLYQ@{ icon: "logos:aws-sqs", label: "Reply FIFO", h: 30 }
+  AGENTQ@{ icon: "logos:aws-sqs", label: "Agent FIFO", h: 30 }
+  ACT@{ icon: "logos:aws-lambda", label: "Activity worker<br/>events · counts · history", h: 36 }
+  REPLY@{ icon: "logos:aws-lambda", label: "Reply worker<br/>lease · command handler", h: 36 }
+  AGENT@{ icon: "logos:aws-lambda", label: "Agent worker<br/>recheck access · lease", h: 36 }
+  SAFE["Command safety check"]:::step
+  DYN["Try a dynamic command"]:::step
+  CHAT["Chat model and tools"]:::step
+  STATS["Notify live subscribers"]:::step
+  OUT@{ icon: "logos:telegram", label: "Telegram reply", h: 40 }
 
-  subgraph PIPE["durable FIFO pipeline · batchSize 1 · MessageGroupId = chatId"]
-    AGENTQ@{ icon: "logos:aws-sqs", label: "agent jobs", h: 28 }
-    REPLYQ@{ icon: "logos:aws-sqs", label: "reply jobs", h: 28 }
-    ACTQ@{ icon: "logos:aws-sqs", label: "activity jobs", h: 28 }
-    AGENT@{ icon: "logos:aws-lambda", label: "agent-worker<br/>safety · reply gate<br/>dynamic cmds · AI loop", h: 38 }
-    REPLY@{ icon: "logos:aws-lambda", label: "reply-worker<br/>registered commands", h: 38 }
-    ACT@{ icon: "logos:aws-lambda", label: "activity-worker<br/>stats · chat events · AI history", h: 38 }
-    AGENTQ --> AGENT
-    REPLYQ --> REPLY
-    ACTQ --> ACT
-  end
-
-  subgraph AI["AI providers + external APIs"]
-    GPT@{ icon: "simple-icons:openai", label: "Luna + Astra<br/>gate · loop · helpers", h: 32 }
-    GEM@{ icon: "logos:google-gemini", label: "Gemini<br/>fallback / images", h: 32 }
-    APIS["Search · YouTube · Weather<br/>Tavily · Giphy"]:::ext
-  end
-
-  STATS(["stats + live UI → stats diagram"]):::note
-  TGOUT@{ icon: "logos:telegram", label: "Telegram reply", h: 42 }
-
-  TGIN ==>|"webhook"| BOT
-  BOT ==>|"enabled candidates"| AGENTQ
-  BOT ==>|"registered cmds"| REPLYQ
+  T ==> BOT
   BOT ==>|"every message"| ACTQ
-  AGENT <==>|"gate + loop"| AI
-  REPLY <-->|"tools"| APIS
-  ACT ==> STATS
-  AGENT & REPLY ==>|"reply"| TGOUT
+  BOT ==>|"registered non-agent<br/>commands"| REPLYQ
+  BOT ==>|"agent candidates<br/>in enabled chats"| AGENTQ
+  ACTQ --> ACT --> STATS
+  REPLYQ --> REPLY
+  AGENTQ --> AGENT
+  AGENT -->|"agent command"| SAFE
+  SAFE -->|"allowed"| DYN
+  AGENT -->|"other candidates"| DYN
+  DYN -->|"handled"| OUT
+  DYN -->|"no match · explicit or<br/>reply gate approved"| CHAT
+  CHAT ==> OUT
+  REPLY ==> OUT
 
-  classDef ext fill:#059669,stroke:#064e3b,color:#ffffff,font-weight:bold
-  classDef note fill:transparent,stroke:#6e7681,stroke-dasharray:4 4,color:#8b949e
-  style PIPE fill:transparent,stroke-dasharray:6 6
-  style AI fill:transparent,stroke-dasharray:6 6
+  classDef step fill:transparent,stroke:#8793a1

@@ -1,12 +1,10 @@
-import { mock } from 'bun:test'
-const mockGetCurrencyImage = mock()
+import { mock, spyOn } from 'bun:test'
 
-void mock.module('../image', () => ({
-  getCurrencyImage: mockGetCurrencyImage,
-}))
-
+import * as image from '../image'
 import { sendCurrencyMessages } from '../index'
 import type { CurrencyMessages } from '../types'
+
+const mockGetCurrencyImage = mock()
 
 const messages: CurrencyMessages = {
   sections: [
@@ -29,13 +27,14 @@ function createApi() {
 }
 
 describe('sendCurrencyMessages', () => {
+  afterEach(() => mock.restore())
   beforeEach(() => {
-    mockGetCurrencyImage.mockReset()
+    spyOn(image, 'getCurrencyImage').mockImplementation(mockGetCurrencyImage)
+    mockGetCurrencyImage.mockReset().mockResolvedValue(Buffer.from('png'))
   })
 
   test('sends rendered currency image when sharp returns png data', async () => {
     const api = createApi()
-    mockGetCurrencyImage.mockResolvedValue(Buffer.from('png'))
 
     await sendCurrencyMessages({
       api,
@@ -65,7 +64,6 @@ describe('sendCurrencyMessages', () => {
         news: { answers: [], errors: [], items: [] },
       },
     }
-    mockGetCurrencyImage.mockResolvedValue(Buffer.from('png'))
 
     await sendCurrencyMessages({
       api,

@@ -1,11 +1,11 @@
 import { buildWeatherWidgetHtml } from '../external-apis/weather-widget'
 import { buildMetricsWidgetHtml } from '../users/metrics-widget'
 import { buildStatisticsWidgetHtml } from '../users/statistics-widget'
+import { makeWeather } from './weather-fixture'
 import {
   buildMetricsReport,
   type MetricEntry,
   type UserStat,
-  type WeatherData,
 } from '@tg-bot/common'
 
 const NOW = Date.UTC(2026, 10, 12, 12)
@@ -90,29 +90,7 @@ const users = [500, 200, 100, 80, 50, 30, 20, 8, 4, 3, 3, 2].map(
   }),
 )
 
-const weather: WeatherData = {
-  city: 'Минск',
-  country: 'BY',
-  countryFlag: '🇧🇾',
-  temperature: -3,
-  feelsLike: -8,
-  humidity: 86,
-  windSpeed: 4,
-  windDirection: 'СЗ',
-  description: 'небольшой снег',
-  icon: '🌨',
-  hourly: Array.from({ length: 8 }, (_, index) => ({
-    hour: (15 + index * 3) % 24,
-    temperature: -6 + index,
-    description: 'снег',
-    icon: '🌨',
-    precipitationChance: index * 10,
-  })),
-  forecast: [
-    { tempHigh: 1, tempLow: -6, description: 'снег', icon: '🌨' },
-    { tempHigh: 3, tempLow: -2, description: 'облачно', icon: '☁️' },
-  ],
-}
+const weather = makeWeather()
 
 const metricsReport = buildMetricsReport(
   Array.from({ length: 40 }, (_, index): MetricEntry => ({

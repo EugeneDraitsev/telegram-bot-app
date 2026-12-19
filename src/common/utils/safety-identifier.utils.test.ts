@@ -41,5 +41,6 @@ describe('message safety identifier', () => {
       getMessageSafetyIdentifier(message(123)),
     )
     expect(getMessageSafetyIdentifier()).toBeUndefined()
+    expect(getMessageSafetyIdentifier({} as Message)).toBeUndefined()
   })
 })

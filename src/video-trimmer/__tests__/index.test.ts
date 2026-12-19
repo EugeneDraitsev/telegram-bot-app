@@ -1,13 +1,8 @@
 import { mock, spyOn } from 'bun:test'
+import * as childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-
-const mockSpawn = mock()
-
-void mock.module('node:child_process', () => ({
-  spawn: (...args: unknown[]) => mockSpawn(...args),
-}))
 
 import videoTrimmerHandler, {
   getFfmpegArgs,
@@ -16,6 +11,8 @@ import videoTrimmerHandler, {
   getVideoFilters,
 } from '..'
 import { getFfmpegPath } from '@tg-bot/common'
+
+const mockSpawn = mock()
 
 interface FakeChild extends EventEmitter {
   stderr: EventEmitter
@@ -50,15 +47,20 @@ function telegramResponses(video: Buffer) {
 }
 
 describe('video-trimmer lambda', () => {
+  const { TOKEN, FFMPEG_PATH } = process.env
   beforeEach(() => {
     process.env.TOKEN = 'test-token'
     delete process.env.FFMPEG_PATH
+    spyOn(childProcess, 'spawn').mockImplementation(mockSpawn)
     mockSpawn.mockReset()
   })
 
   afterEach(() => {
     mock.restore()
-    delete process.env.FFMPEG_PATH
+    if (TOKEN === undefined) delete process.env.TOKEN
+    else process.env.TOKEN = TOKEN
+    if (FFMPEG_PATH === undefined) delete process.env.FFMPEG_PATH
+    else process.env.FFMPEG_PATH = FFMPEG_PATH
   })
 
   test('takes ffmpeg from PATH when the layer is absent', () => {

@@ -29,6 +29,8 @@ beforeEach(() => {
   process.env.STATISTICS_ACCESS_SECRET = 'statistics-secret'
 })
 
+afterEach(() => mock.restore())
+
 afterAll(() => {
   process.env = originalEnv
 })
@@ -202,36 +204,32 @@ describe('admin API chat directory', () => {
       },
     ])
 
-    try {
-      const response = await handleAdminApi(
-        event({
-          path: '/chats',
-          resource: '/chats',
-          headers: { authorization: `Bearer ${token}` },
-        }),
-      )
+    const response = await handleAdminApi(
+      event({
+        path: '/chats',
+        resource: '/chats',
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
 
-      expect(response.statusCode).toBe(200)
-      expect(chatsSpy).toHaveBeenCalledWith(7)
-      expect(JSON.parse(response.body)).toEqual({
-        user: expect.objectContaining({
-          id: '7',
-          name: 'Alice',
-          isAdmin: false,
-        }),
-        chats: [
-          {
-            chatId: '-1001',
-            name: 'Shared chat',
-            type: 'group',
-            lastActivityAt: 123,
-            messageCount: 8,
-          },
-        ],
-      })
-    } finally {
-      mock.restore()
-    }
+    expect(response.statusCode).toBe(200)
+    expect(chatsSpy).toHaveBeenCalledWith(7)
+    expect(JSON.parse(response.body)).toEqual({
+      user: expect.objectContaining({
+        id: '7',
+        name: 'Alice',
+        isAdmin: false,
+      }),
+      chats: [
+        {
+          chatId: '-1001',
+          name: 'Shared chat',
+          type: 'group',
+          lastActivityAt: 123,
+          messageCount: 8,
+        },
+      ],
+    })
   })
 
   test('keeps the admin directory owner-only', async () => {
@@ -260,27 +258,36 @@ describe('admin API chat directory', () => {
     const token = await signSession('7')
     const accessSpy = spyOn(common, 'hasStoredChatUser').mockResolvedValue(true)
 
-    try {
-      const response = await handleAdminApi(
-        event({
-          path: '/chats/-1001/access',
-          resource: '/chats/{chatId}/access',
-          pathParameters: { chatId: '-1001' },
-          headers: { authorization: `Bearer ${token}` },
-        }),
-      )
-      const body = JSON.parse(response.body)
+    const response = await handleAdminApi(
+      event({
+        path: '/chats/-1001/access',
+        resource: '/chats/{chatId}/access',
+        pathParameters: { chatId: '-1001' },
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
+    const body = JSON.parse(response.body)
 
-      expect(response.statusCode).toBe(200)
-      expect(accessSpy).toHaveBeenCalledWith('-1001', 7)
-      expect(body.expiresIn).toBe(900)
-      expect(
-        common.verifyStatisticsAccessToken('-1001', body.accessToken),
-      ).toBe(true)
-    } finally {
-      mock.restore()
-    }
+    expect(response.statusCode).toBe(200)
+    expect(accessSpy).toHaveBeenCalledWith('-1001', 7)
+    expect(body.expiresIn).toBe(900)
+    expect(common.verifyStatisticsAccessToken('-1001', body.accessToken)).toBe(
+      true,
+    )
   })
+
+  function patchAccess(token: string) {
+    return handleAdminApi(
+      event({
+        httpMethod: 'PATCH',
+        path: '/admin/chats/-1001',
+        resource: '/admin/chats/{chatId}',
+        pathParameters: { chatId: '-1001' },
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ aiAllowed: true, version: 0 }),
+      }),
+    )
+  }
 
   // The warm directory cache survives between cases. Advance past its TTL
   // before each scan test, regardless of which case ran first.
@@ -309,40 +316,23 @@ describe('admin API chat directory', () => {
       headers: { authorization: `Bearer ${token}` },
     })
 
-    try {
-      expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
-      expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
-      const scansFor = (tableName: string) =>
-        scanSpy.mock.calls.filter(([input]) => input.TableName === tableName)
-      expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(1)
-      expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(1)
+    expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
+    expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
+    const scansFor = (tableName: string) =>
+      scanSpy.mock.calls.filter(([input]) => input.TableName === tableName)
+    expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(1)
+    expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(1)
 
-      expect(
-        (
-          await handleAdminApi(
-            event({
-              httpMethod: 'PATCH',
-              path: '/admin/chats/-1001',
-              resource: '/admin/chats/{chatId}',
-              pathParameters: { chatId: '-1001' },
-              headers: { authorization: `Bearer ${token}` },
-              body: JSON.stringify({ aiAllowed: true, version: 0 }),
-            }),
-          )
-        ).statusCode,
-      ).toBe(200)
-      expect(updateSpy).toHaveBeenCalled()
-      expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
-      expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(2)
-      expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(1)
+    expect((await patchAccess(token)).statusCode).toBe(200)
+    expect(updateSpy).toHaveBeenCalled()
+    expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
+    expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(2)
+    expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(1)
 
-      expireScanCache()
-      expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
-      expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(3)
-      expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(2)
-    } finally {
-      mock.restore()
-    }
+    expireScanCache()
+    expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
+    expect(scansFor(common.CHAT_CONFIGURATION_TABLE_NAME)).toHaveLength(3)
+    expect(scansFor(common.CHAT_USER_STATISTICS_TABLE_NAME)).toHaveLength(2)
   })
 
   test('invalidates cached configuration rows after a write conflict', async () => {
@@ -357,31 +347,14 @@ describe('admin API chat directory', () => {
       headers: { authorization: `Bearer ${token}` },
     })
 
-    try {
-      expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
-      expect(
-        (
-          await handleAdminApi(
-            event({
-              httpMethod: 'PATCH',
-              path: '/admin/chats/-1001',
-              resource: '/admin/chats/{chatId}',
-              pathParameters: { chatId: '-1001' },
-              headers: { authorization: `Bearer ${token}` },
-              body: JSON.stringify({ aiAllowed: true, version: 0 }),
-            }),
-          )
-        ).statusCode,
-      ).toBe(409)
-      expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
-      expect(
-        scanSpy.mock.calls.filter(
-          ([input]) => input.TableName === common.CHAT_CONFIGURATION_TABLE_NAME,
-        ),
-      ).toHaveLength(2)
-    } finally {
-      mock.restore()
-    }
+    expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
+    expect((await patchAccess(token)).statusCode).toBe(409)
+    expect((await handleAdminApi(authenticatedEvent)).statusCode).toBe(200)
+    expect(
+      scanSpy.mock.calls.filter(
+        ([input]) => input.TableName === common.CHAT_CONFIGURATION_TABLE_NAME,
+      ),
+    ).toHaveLength(2)
   })
 
   test('validates session exchange payloads before Telegram verification', async () => {

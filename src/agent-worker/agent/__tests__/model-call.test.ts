@@ -1,39 +1,28 @@
+import * as ai from 'ai'
 import { mock, spyOn, vi } from 'bun:test'
 
+import { RETRY_BASE_DELAY_MS } from '../config'
+import { generateModelWithRetry, isRetryableModelError } from '../model-call'
+import { CHAT_ROLE, getModelProviderOptions } from '../models'
 import * as common from '@tg-bot/common'
 
 const mockGenerateText = mock()
 const mockRecordMetric = spyOn(common, 'recordMetric').mockResolvedValue(
   undefined,
 )
-
+spyOn(ai, 'generateText').mockImplementation(mockGenerateText)
 spyOn(common, 'getAiSdkLanguageModel').mockImplementation(
-  (config) =>
-    `${config.provider}/${config.model}` as unknown as ReturnType<
-      typeof common.getAiSdkLanguageModel
-    >,
+  ({ provider, model }) => `${provider}/${model}`,
 )
-
-void mock.module('ai', () => ({
-  generateText: (...args: unknown[]) => mockGenerateText(...args),
-}))
-
-void mock.module('../config', () => ({
-  MAX_RETRIES: 1,
-  RETRY_BASE_DELAY_MS: 0,
-}))
-
-import { generateModelWithRetry, isRetryableModelError } from '../model-call'
-import { CHAT_ROLE, getModelProviderOptions } from '../models'
 
 // Callers only need the response; keep assertions focused on it.
 const generate = async (...args: Parameters<typeof generateModelWithRetry>) =>
   (await generateModelWithRetry(...args)).response
 
-const nano = {
-  config: { provider: 'openai' as const, model: 'gpt-5.4-nano' },
+const openAiChoice = {
+  config: { provider: 'openai' as const, model: 'test-model' },
   reasoningEffort: 'none' as const,
-  label: 'openai/gpt-5.4-nano',
+  label: 'openai/test-model',
 }
 
 describe('model-call', () => {
@@ -42,11 +31,10 @@ describe('model-call', () => {
   })
 
   beforeEach(() => {
-    vi.useRealTimers()
     mockGenerateText.mockReset()
-    mockRecordMetric.mockReset()
-    mock.clearAllMocks()
+    mockRecordMetric.mockClear()
   })
+  afterEach(() => vi.useRealTimers())
 
   test('retries retryable AI SDK generation errors', async () => {
     const overloadedError = Object.assign(new Error('model overloaded'), {
@@ -58,22 +46,23 @@ describe('model-call', () => {
       .mockRejectedValueOnce(overloadedError)
       .mockResolvedValueOnce(response)
 
-    await expect(
-      generate(
-        { prompt: 'hello' },
-        {
-          chatId: 1305082,
-          metricName: 'routing',
-          choice: nano,
-          timeoutMs: 45_000,
-        },
-      ),
-    ).resolves.toEqual<typeof response>(response)
+    vi.useFakeTimers()
+    const result = generate(
+      { prompt: 'hello' },
+      {
+        chatId: 1305082,
+        metricName: 'routing',
+        choice: openAiChoice,
+        timeoutMs: 45_000,
+      },
+    )
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS)
+    await expect(result).resolves.toEqual<typeof response>(response)
 
     expect(mockGenerateText).toHaveBeenCalledTimes(2)
     expect(mockGenerateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: 'openai/gpt-5.4-nano',
+        model: openAiChoice.label,
         prompt: 'hello',
         maxRetries: 0,
         timeout: 46_000,
@@ -83,14 +72,14 @@ describe('model-call', () => {
     expect(mockRecordMetric).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'routing',
-        model: 'openai/gpt-5.4-nano',
+        model: openAiChoice.label,
         success: true,
         status: 'success',
       }),
     )
   })
 
-  test('falls back from Astra to Fable with the correct provider options and metrics', async () => {
+  test('uses the chat fallback with its provider options and metrics', async () => {
     const overloadedError = Object.assign(new Error('model overloaded'), {
       status: 503,
     })
@@ -105,18 +94,19 @@ describe('model-call', () => {
       .mockRejectedValueOnce(fallbackThrottle)
       .mockResolvedValueOnce(response)
 
-    await expect(
-      generate(
-        { prompt: 'hello' },
-        {
-          chatId: 1305082,
-          metricName: 'routing',
-          choice: CHAT_ROLE.primary,
-          fallback: CHAT_ROLE.fallback,
-          timeoutMs: CHAT_ROLE.timeoutMs,
-        },
-      ),
-    ).resolves.toEqual<typeof response>(response)
+    vi.useFakeTimers()
+    const result = generate(
+      { prompt: 'hello' },
+      {
+        chatId: 1305082,
+        metricName: 'routing',
+        choice: CHAT_ROLE.primary,
+        fallback: CHAT_ROLE.fallback,
+        timeoutMs: CHAT_ROLE.timeoutMs,
+      },
+    )
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS * 2)
+    await expect(result).resolves.toEqual<typeof response>(response)
 
     expect(mockGenerateText).toHaveBeenCalledTimes(4)
     expect(mockGenerateText).toHaveBeenNthCalledWith(
@@ -199,7 +189,7 @@ describe('model-call', () => {
           chatId: 1,
           metricName: 'routing',
           choice: CHAT_ROLE.primary,
-          fallback: nano,
+          fallback: openAiChoice,
           timeoutMs: CHAT_ROLE.timeoutMs,
           deadline: Date.now() + 50,
         },
@@ -219,7 +209,7 @@ describe('model-call', () => {
       {
         chatId: 1305082,
         metricName: 'routing',
-        choice: nano,
+        choice: openAiChoice,
         timeoutMs: 45_000,
         attribution: { source: 'command', command: 'o' },
       },

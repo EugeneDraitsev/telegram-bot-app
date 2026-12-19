@@ -1,7 +1,7 @@
 import { spyOn } from 'bun:test'
 
 import type { SQSEvent } from 'aws-lambda'
-import type { Chat, Message, User } from 'grammy/types'
+import type { Message } from 'grammy/types'
 
 import activityWorker from '../activity-worker'
 import * as common from '@tg-bot/common'
@@ -11,6 +11,14 @@ const saveMessageMock = spyOn(common, 'saveMessage')
 const loggerErrorMock = spyOn(common.logger, 'error')
 const loggerWarnMock = spyOn(common.logger, 'warn')
 const lambdaContext = { awsRequestId: 'request-1' }
+
+const message: Message = {
+  message_id: 10,
+  date: 123456,
+  from: { id: 7, username: 'alice', is_bot: false, first_name: 'Alice' },
+  chat: { id: 123, type: 'group', title: 'Test chat' },
+  text: 'hello',
+}
 
 describe('activity worker', () => {
   beforeEach(() => {
@@ -27,28 +35,20 @@ describe('activity worker', () => {
     loggerWarnMock.mockRestore()
   })
 
-  test('tracks statistics, events and AI chat history outside ingress', async () => {
-    const user = { id: 7, username: 'alice' } as User
-    const chat = { id: 123, type: 'group', title: 'Test chat' } as Chat
-    const message = {
-      message_id: 10,
-      date: 123456,
-      from: user,
-      chat,
-      text: 'hello',
-    } as Message
-
-    await activityWorker({ message, command: '/x' }, lambdaContext)
-
-    expect(recordChatActivityMock).toHaveBeenCalledWith({
-      userInfo: user,
-      chat,
-      command: '/x',
-      date: 123456,
-      messageId: 10,
-    })
-    expect(saveMessageMock).toHaveBeenCalledWith(message, 123)
-  })
+  test.each(['/x', ''])(
+    'records activity and saves chat history with command "%s"',
+    async (command) => {
+      await activityWorker({ message, command }, lambdaContext)
+      expect(recordChatActivityMock).toHaveBeenCalledWith({
+        userInfo: message.from,
+        chat: message.chat,
+        command,
+        date: message.date,
+        messageId: message.message_id,
+      })
+      expect(saveMessageMock).toHaveBeenCalledWith(message, message.chat.id)
+    },
+  )
 
   test('returns early for invalid payload', async () => {
     const result = await activityWorker({}, lambdaContext)
@@ -110,42 +110,9 @@ describe('activity worker', () => {
     expect(saveMessageMock).toHaveBeenCalledTimes(2)
   })
 
-  test('delegates chat-history eligibility to saveMessage', async () => {
-    const user = { id: 7, username: 'alice' } as User
-    const chat = { id: 999, type: 'group', title: 'Test chat' } as Chat
-    const message = {
-      message_id: 10,
-      date: 123456,
-      from: user,
-      chat,
-      text: 'hello',
-    } as Message
-
-    await activityWorker({ message, command: '' }, lambdaContext)
-
-    expect(recordChatActivityMock).toHaveBeenCalledWith({
-      userInfo: user,
-      chat,
-      command: '',
-      date: 123456,
-      messageId: 10,
-    })
-    expect(saveMessageMock).toHaveBeenCalledWith(message, 999)
-  })
-
   test('logs rejected activity tasks', async () => {
     const error = new Error('dynamo failed')
     recordChatActivityMock.mockRejectedValueOnce(error)
-
-    const user = { id: 7, username: 'alice' } as User
-    const chat = { id: 999, type: 'group', title: 'Test chat' } as Chat
-    const message = {
-      message_id: 10,
-      date: 123456,
-      from: user,
-      chat,
-      text: 'hello',
-    } as Message
 
     await expect(
       activityWorker({ message, command: '' }, lambdaContext),
