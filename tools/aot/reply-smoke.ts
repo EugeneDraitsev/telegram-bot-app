@@ -43,7 +43,11 @@ function provider({ hostname, pathname }: URL) {
         },
       }
     case 'quote.cnbc.com':
-      return { FormattedQuoteResult: { FormattedQuote: [{ last: '72' }] } }
+      return {
+        FormattedQuoteResult: {
+          FormattedQuote: [{ symbol: '@LCO.1', last: '72' }],
+        },
+      }
     case 'www.okx.com':
       return {
         code: '0',

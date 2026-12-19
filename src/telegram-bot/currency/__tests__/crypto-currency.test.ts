@@ -68,4 +68,49 @@ describe('exchange spot quotes', () => {
       'No fresh spot quotes',
     )
   })
+
+  test('the digest can get a batch of USD prices when both exchanges are down', async () => {
+    const request = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: '1' }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(
+        Response.json({
+          bitcoin: { usd: 50000, last_updated_at: now / 1000 },
+          ethereum: { usd: 1300, last_updated_at: now / 1000 - 130 },
+          cardano: {
+            usd: 0.1326,
+            last_updated_at: now / 1000,
+            usd_24h_change: 1.55,
+          },
+        }),
+      )
+    const section = await getCryptoCurrencySection()
+    expect(section.provider).toBe('CoinGecko')
+    expect(section.rows).toEqual([
+      { label: 'BTC', value: '$50 000' },
+      { label: 'ADA', value: '$0.1326 (+1.55%)' },
+    ])
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+
+  test('a stale ADA trade on Poloniex does not hide a complete fresh USD digest', async () => {
+    spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: '1' }))
+      .mockResolvedValueOnce(
+        Response.json([
+          { ...backup, symbol: 'BTC_USDT', price: '50000' },
+          { ...backup, time: now - 300_000 },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          bitcoin: { usd: 50500, last_updated_at: now / 1000 },
+          ethereum: { usd: 1350, last_updated_at: now / 1000 },
+          cardano: { usd: 0.1325, last_updated_at: now / 1000 },
+        }),
+      )
+    const section = await getCryptoCurrencySection()
+    expect(section.provider).toBe('CoinGecko')
+    expect(section.rows.map((row) => row.label)).toEqual(['BTC', 'ETH', 'ADA'])
+  })
 })

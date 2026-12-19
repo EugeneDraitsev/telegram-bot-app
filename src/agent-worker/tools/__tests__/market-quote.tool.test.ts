@@ -107,6 +107,7 @@ describe('get_market_quote', () => {
   test('labels a daily gold rate when a spot listing is unavailable', async () => {
     spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json([]))
       .mockResolvedValueOnce(
         Response.json({ date: '2026-12-19', eur: { usd: 1.05, xau: 0.00025 } }),
       )
@@ -120,12 +121,13 @@ describe('get_market_quote', () => {
   test('does not use an expired reference rate or a daily crypto price', async () => {
     const fetch = spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json([]))
       .mockResolvedValueOnce(
         Response.json({ date: '2026-10-19', eur: { usd: 1.05, pln: 4.2 } }),
       )
     await expect(quote('fx', 'USD', 'PLN')).rejects.toThrow('No recent rate')
     await expect(quote('fx', 'ADA', 'USD')).rejects.toThrow('crypto')
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(3)
   })
 
   test('converts ADA to PLN from the USD market and identifies both sources', async () => {
@@ -158,6 +160,7 @@ describe('get_market_quote', () => {
     spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json({ code: '0', data: [] }))
       .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ coins: [] }))
       .mockResolvedValueOnce(chart('XYZ-USD', 'CRYPTOCURRENCY', 'USD', 1.25))
     expect(await quote('crypto', 'XYZ')).toMatchObject({
       symbol: 'XYZ-USD',

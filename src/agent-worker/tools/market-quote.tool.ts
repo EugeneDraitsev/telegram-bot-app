@@ -1,5 +1,10 @@
-import { getYahooQuote, searchYahoo } from '../../telegram-bot/currency/yahoo'
-import { convertQuote, cryptoQuote, fxQuote } from '../services/market-quote'
+import { searchYahoo } from '../../telegram-bot/currency/yahoo'
+import {
+  convertQuote,
+  cryptoQuote,
+  fxQuote,
+  marketQuote,
+} from '../services/market-quote'
 import type { AgentTool } from '../types'
 import { requireToolContext } from './context'
 
@@ -80,7 +85,7 @@ export const marketQuoteTool: AgentTool<string> = {
     const quote =
       kind === 'crypto'
         ? await cryptoQuote(base, target)
-        : await getYahooQuote(base)
+        : await marketQuote(base)
     // Yahoo lists the exchange currency even for index levels and yield series.
     if (quote.type === 'INDEX') {
       if (target || amount)

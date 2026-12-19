@@ -1,6 +1,13 @@
-import { getCryptoQuotes } from '../../telegram-bot/currency/crypto-currency'
+import {
+  getCoinGeckoQuotes,
+  getCryptoQuotes,
+} from '../../telegram-bot/currency/crypto-currency'
 import { fetchDailyRates } from '../../telegram-bot/currency/history'
-import { getYahooQuote } from '../../telegram-bot/currency/yahoo'
+import {
+  getYahooQuote,
+  YahooUnavailable,
+} from '../../telegram-bot/currency/yahoo'
+import { cnbcQuote, frankfurter, fxPair, usdCoin } from './market-fallbacks'
 
 // The daily dataset includes cryptocurrencies too. Only use it for FX and metals.
 const currencies = new Set([
@@ -27,7 +34,12 @@ async function yahooFx(base: string, currency: string) {
   try {
     return await directFx(base, currency)
   } catch (error) {
-    if (base === 'USD' || currency === 'USD') throw error
+    if (
+      error instanceof YahooUnavailable ||
+      base === 'USD' ||
+      currency === 'USD'
+    )
+      throw error
   }
   // Many crosses have no direct listing. Keep both timestamps for transparency.
   const [from, to] = await Promise.all([
@@ -51,6 +63,22 @@ export async function fxQuote(base: string, currency: string) {
   try {
     return await yahooFx(base, currency)
   } catch {
+    return referenceRate(base, currency)
+  }
+}
+
+async function referenceRate(base: string, currency: string) {
+  const pair = {
+    type: 'DAILY_REFERENCE',
+    symbol: `${base}/${currency}`,
+    currency,
+  }
+  const now = Date.now()
+  try {
+    const bars = await frankfurter(base, currency, now - 2 * 86_400_000, now)
+    const { time, close } = bars.at(-1)!
+    return { ...pair, source: 'Frankfurter', price: close, asOf: time }
+  } catch {
     const { rates, asOf } = await fetchDailyRates('latest')
     const age = Date.now() - Date.parse(asOf)
     const price = rates[currency] / rates[base]
@@ -64,26 +92,27 @@ export async function fxQuote(base: string, currency: string) {
     }
     return {
       source: 'Fawaz Ahmed Currency API',
-      type: 'DAILY_REFERENCE',
-      symbol: `${base}/${currency}`,
-      currency,
+      ...pair,
       price,
       asOf,
     }
   }
 }
 
-async function usdtQuote(symbol: string) {
+async function spotQuote(symbol: string, currency: 'USD' | 'USDT') {
   const {
     provider,
     quotes: [quote],
-  } = await getCryptoQuotes([symbol], 4_000)
+  } =
+    currency === 'USDT'
+      ? await getCryptoQuotes([symbol], 4_000)
+      : await getCoinGeckoQuotes([symbol])
   return {
     source: provider,
-    symbol: `${symbol}/USDT`,
+    symbol: currency === 'USDT' ? `${symbol}/USDT` : `${symbol}-USD`,
     type: 'CRYPTOCURRENCY',
     price: quote.price,
-    currency: 'USDT',
+    currency,
     asOf: new Date(quote.timestamp).toISOString(),
     change24hPercent: Number.isFinite(quote.changePercent)
       ? Number(quote.changePercent.toFixed(2))
@@ -91,16 +120,32 @@ async function usdtQuote(symbol: string) {
   }
 }
 
+export async function marketQuote(symbol: string) {
+  try {
+    return await getYahooQuote(symbol)
+  } catch (error) {
+    if (!(error instanceof YahooUnavailable)) throw error
+    const crypto = usdCoin(symbol)
+    if (crypto) return spotQuote(crypto, 'USD')
+    const fx = fxPair(symbol)
+    if (fx && currencies.has(fx[1]) && currencies.has(fx[2]))
+      return referenceRate(fx[1], fx[2])
+    return cnbcQuote(symbol)
+  }
+}
+
 export async function cryptoQuote(symbol: string, currency?: string) {
   if (!currency || currency === 'USDT') {
     try {
-      return await usdtQuote(symbol)
+      return await spotQuote(symbol, 'USDT')
     } catch (error) {
       if (currency === 'USDT') throw error
     }
   }
   // For fiat conversions start from an actual USD quote. USDT can deviate from USD.
-  const quote = await getYahooQuote(`${symbol}-USD`)
+  const quote = currency
+    ? await marketQuote(`${symbol}-USD`)
+    : await spotQuote(symbol, 'USD').catch(() => getYahooQuote(`${symbol}-USD`))
   if (
     quote.type !== 'CRYPTOCURRENCY' ||
     quote.currency !== 'USD' ||
@@ -112,9 +157,7 @@ export async function cryptoQuote(symbol: string, currency?: string) {
 }
 
 export async function convertQuote(
-  quote:
-    | Awaited<ReturnType<typeof getYahooQuote>>
-    | Awaited<ReturnType<typeof usdtQuote>>,
+  quote: { symbol: string; currency: string; price: number },
   currency: string,
 ) {
   // London listings can be quoted in pence.

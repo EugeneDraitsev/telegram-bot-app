@@ -1,13 +1,67 @@
+import { getRedisClient } from '../../common/upstash/client'
+import { logger } from '@tg-bot/common'
+
 const host = 'https://query1.finance.yahoo.com'
-const timeout = 4_000
+const cooldownKey = 'market:yahoo:retry-after'
+const cooldownSeconds = 300
+let localRetryAfter = 0
+
+export class YahooUnavailable extends Error {}
+
+// Share a 429 across both workers and all Yahoo endpoints. A slow or missing
+// Redis must not make the feeds unavailable. The expiry also bounds late writes.
+async function cooldown(until?: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const redis = getRedisClient()
+    if (!redis) return
+    const request = until
+      ? redis.set(cooldownKey, until, { ex: cooldownSeconds })
+      : redis.get<number>(cooldownKey)
+    return await Promise.race([
+      request,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 300)
+      }),
+    ])
+  } catch (error) {
+    logger.warn({ error }, 'Yahoo cooldown unavailable')
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 async function fetchYahoo(path: string) {
+  const retryAfter =
+    localRetryAfter > Date.now() ? localRetryAfter : await cooldown()
+  if (Number(retryAfter) > Date.now())
+    throw new YahooUnavailable('Yahoo Finance paused after HTTP 429')
+
   const response = await fetch(host + path, {
     headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-    signal: AbortSignal.timeout(timeout),
+    signal: AbortSignal.timeout(4_000),
+  }).catch((cause) => {
+    throw new YahooUnavailable('Yahoo Finance request failed', { cause })
   })
-  if (!response.ok) throw new Error(`Yahoo Finance HTTP ${response.status}`)
-  return response.json()
+  if (response.status === 429) {
+    logger.warn('Yahoo Finance HTTP 429, pausing for five minutes')
+    const until = Date.now() + cooldownSeconds * 1000
+    if (!(await cooldown(until))) localRetryAfter = until
+  }
+  if (!response.ok) {
+    const message = `Yahoo Finance HTTP ${response.status}`
+    if (
+      response.status === 429 ||
+      response.status === 408 ||
+      response.status >= 500
+    )
+      throw new YahooUnavailable(message)
+    throw new Error(message)
+  }
+  return response.json().catch((cause) => {
+    throw new YahooUnavailable('Yahoo Finance response failed', { cause })
+  })
 }
 
 interface Match {

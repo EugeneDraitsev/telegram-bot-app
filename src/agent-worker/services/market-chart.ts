@@ -142,16 +142,24 @@ export function marketChart(series: MarketSeries[], relative: boolean) {
     }
   }
   const info = [
-    first.source,
+    [
+      ...new Set(
+        series.map((s) =>
+          s.source === 'CoinGecko' ? 'CoinGecko (00:00 UTC)' : s.source,
+        ),
+      ),
+    ].join(' / '),
     day ? (series.length === 1 ? first.timeZone : 'Shared dates') : 'UTC',
     `${times.length} bars`,
-    series.some((s) => s.latestBarMayBePartial)
+    series.some(
+      (s) => s.latestBarMayBePartial && s.bars.at(-1)?.time === times.at(-1),
+    )
       ? 'Last bar may be partial'
       : '',
   ].filter(Boolean)
   out.push(
     '<path d="M54 644 H1146" stroke="#304258"/>',
-    label(54, 690, info.join('    ·    '), 21),
+    label(54, 690, info.join('    ·    '), info[0].length > 24 ? 17 : 21),
     '</svg>',
   )
   return out.join('')

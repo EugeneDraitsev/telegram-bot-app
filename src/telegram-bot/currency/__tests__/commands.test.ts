@@ -48,7 +48,9 @@ function mockSources() {
     }
     if (hostname === 'quote.cnbc.com') {
       return respond({
-        FormattedQuoteResult: { FormattedQuote: [{ last: '93.2' }] },
+        FormattedQuoteResult: {
+          FormattedQuote: [{ symbol: '@LCO.1', last: '93.2' }],
+        },
       })
     }
     if (hostname === 'ts-api.cnbc.com') {

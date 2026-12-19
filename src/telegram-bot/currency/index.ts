@@ -8,7 +8,7 @@ import {
   getCurrencyBackgroundImage,
 } from './background-image'
 import { fetchBrentPrice } from './brent'
-import { getCryptoCurrencySection, getCryptoQuotes } from './crypto-currency'
+import { getCryptoCurrencySection, getDigestQuotes } from './crypto-currency'
 import { buildCurrencyMessages } from './format'
 import { getCurrencyHistory } from './history'
 import { getCurrencyImage } from './image'
@@ -123,7 +123,7 @@ export const getCurrencyWidgetHtml = async (): Promise<string | undefined> => {
     const [{ rates }, crypto, brent, history] = await Promise.all([
       getCurrenciesRates(),
       // The widget still has the fiat tabs to show without the coins.
-      getCryptoQuotes().catch(() => undefined),
+      getDigestQuotes().catch(() => undefined),
       fetchBrentPrice(),
       getCurrencyHistory(),
     ])
