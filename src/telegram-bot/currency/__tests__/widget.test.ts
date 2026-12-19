@@ -82,7 +82,7 @@ describe('currency widget', () => {
     expect(html).toContain('["BTC","$",0,73499,[70000,71000,73499]]')
     expect(html).toContain('["ETH","$",0,2050,[2000,2100,2050]]')
     // A fraction keeps one digit past the shown ones.
-    expect(html).toContain('["ADA","$",3,0.1735,[0.2,0.19,0.1735]]')
+    expect(html).toContain('["ADA","$",4,0.17349,[0.2,0.19,0.17349]]')
   })
 
   test('lays the rates out like the image reply, on one screen', () => {
@@ -143,7 +143,7 @@ describe('currency widget', () => {
     expect(html).toContain(
       '<div class="tr"><div class="lb">ADA</div><div class="c" id="c11">',
     )
-    expect(html).toContain('["ADA","$",3,0.1735,[0.2,0.19,0.1735]]],H=172\n')
+    expect(html).toContain('["ADA","$",4,0.17349,[0.2,0.19,0.17349]]],H=172\n')
     // The panel follows the shorter table: eight rows are left.
     expect(html).toContain('<div id="pl" style="height:172px">')
   })

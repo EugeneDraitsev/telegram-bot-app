@@ -10,8 +10,12 @@ flowchart TB
   ADMIN@{ icon: "logos:aws-api-gateway", label: "Admin API<br/>Telegram login", h: 38 }
   BOT@{ icon: "logos:aws-lambda", label: "Webhook<br/>Bun AOT · ARM64", h: 40 }
   CFG@{ icon: "logos:aws-dynamodb", label: "AI access<br/>owner + chat admin", h: 36 }
-  Q@{ icon: "logos:aws-sqs", label: "Three ingress FIFOs<br/>+ answer queue", h: 40 }
-  W@{ icon: "logos:aws-lambda", label: "Activity · Reply · Agent<br/>Bun AOT · ARM64", h: 44 }
+  Q@{ icon: "logos:aws-sqs", label: "Activity FIFO<br/>Reply FIFO", h: 40 }
+  W@{ icon: "logos:aws-lambda", label: "Activity and<br/>reply workers", h: 40 }
+  AGENTQ@{ icon: "logos:aws-sqs", label: "Agent FIFO", h: 40 }
+  ROUTE@{ icon: "logos:aws-lambda", label: "Agent worker<br/>route in chat order", h: 40 }
+  ANSWERQ@{ icon: "logos:aws-sqs", label: "Answer queue<br/>standard SQS", h: 40 }
+  ANSWER@{ icon: "logos:aws-lambda", label: "Same agent worker<br/>parallel answers", h: 40 }
   CRON@{ icon: "logos:aws-eventbridge", label: "Currency digest<br/>weekdays at 09:00<br/>and 17:00 UTC", h: 36 }
   AI["AI and APIs"]:::ext
   OPENAI@{ icon: "simple-icons:openai", label: "OpenAI", h: 36 }
@@ -20,7 +24,8 @@ flowchart TB
   BRAVE@{ icon: "logos:brave", label: "Brave", h: 36 }
   YOUTUBE@{ icon: "logos:youtube-icon", label: "YouTube", h: 36 }
   GIF@{ icon: "simple-icons:giphy", label: "GIPHY", h: 36 }
-  REDIS@{ icon: "logos:redis", label: "Upstash Redis<br/>leases · memory<br/>history · metrics", h: 36 }
+  SPOT["Yahoo Finance<br/>OKX · Poloniex"]:::ext
+  REDIS@{ icon: "logos:redis", label: "Upstash Redis<br/>pending replies<br/>history · memory · leases", h: 36 }
   DDB@{ icon: "logos:aws-dynamodb", label: "DynamoDB<br/>events · counts<br/>subscriptions", h: 36 }
   MEDIA@{ icon: "logos:aws-lambda", label: "Sharp · FFmpeg<br/>charts · video", h: 36 }
   UI@{ icon: "logos:aws-api-gateway", label: "Live statistics<br/>WebSocket API", h: 36 }
@@ -29,12 +34,16 @@ flowchart TB
   TG ==> BOT
   ADMIN --> CFG
   BOT -->|"agent access"| CFG
-  BOT ==> Q
-  Q ==> W
-  W <--> REDIS & DDB & AI
-  W <--> MEDIA
+  BOT ==> Q ==> W
+  BOT ==> AGENTQ ==> ROUTE
+  ROUTE ==>|"new request"| ANSWERQ ==> ANSWER
+  ROUTE -->|"edits and clarifications"| REDIS
+  REDIS -->|"by message ID"| ANSWER
+  W <--> REDIS & DDB & MEDIA
+  ANSWER <--> AI & MEDIA
+  ANSWER ==> OUT
   W ==> OUT
-  AI --- OPENAI & ANTHROPIC & GEMINI & BRAVE & YOUTUBE & GIF
+  AI --- OPENAI & ANTHROPIC & GEMINI & BRAVE & YOUTUBE & GIF & SPOT
   DDB <--> UI
   CRON ==> OUT
 

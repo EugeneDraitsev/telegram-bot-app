@@ -2,7 +2,7 @@
 config:
   layout: elk
   elk:
-    mergeEdges: true
+    mergeEdges: false
     nodePlacementStrategy: BRANDES_KOEPF
 ---
 flowchart TB
@@ -14,10 +14,11 @@ flowchart TB
   ACT@{ icon: "logos:aws-lambda", label: "Activity worker<br/>events · counts · history", h: 36 }
   REPLY@{ icon: "logos:aws-lambda", label: "Reply worker<br/>lease · command handler", h: 36 }
   AGENT@{ icon: "logos:aws-lambda", label: "Agent worker<br/>recheck access · lease", h: 36 }
-  ANSWERQ@{ icon: "logos:aws-sqs", label: "Answer queue<br/>parallel requests", h: 30 }
+  ANSWERQ@{ icon: "logos:aws-sqs", label: "Answer queue<br/>standard SQS", h: 30 }
+  ANSWER@{ icon: "logos:aws-lambda", label: "Same agent worker<br/>parallel answers", h: 36 }
   SAFE["Command safety check"]:::step
   GATE["Decisions"]:::step
-  OPEN["Pending replies in Redis"]:::step
+  OPEN@{ icon: "logos:redis", label: "Pending replies<br/>chat · topic · message ID", h: 30 }
   DYN["Try a dynamic command"]:::step
   CHAT["Chat model and tools"]:::step
   STATS["Notify live subscribers"]:::step
@@ -36,12 +37,13 @@ flowchart TB
   DYN -->|"no match"| GATE
   GATE -->|"new question"| ANSWERQ
   GATE -->|"clarification or edit"| OPEN
-  ANSWERQ -->|"agent command"| SAFE
+  ANSWERQ --> ANSWER
+  ANSWER -->|"agent command"| SAFE
   SAFE -->|"allowed"| CMD["Try a dynamic command"]:::step
   CMD -->|"handled"| OUT
   CMD -->|"no match"| CHAT
-  ANSWERQ -->|"accepted question"| CHAT
-  OPEN --> CHAT
+  ANSWER -->|"accepted question"| CHAT
+  OPEN -->|"read updates"| CHAT
   DYN -->|"handled"| OUT
   CHAT ==> OUT
   REPLY ==> OUT
