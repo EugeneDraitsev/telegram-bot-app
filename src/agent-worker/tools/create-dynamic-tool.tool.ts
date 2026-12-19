@@ -18,6 +18,9 @@ import {
 } from '@tg-bot/common'
 
 const RESERVED_TOOL_NAMES = new Set<string>([
+  'get_market_quote',
+  'get_market_history',
+  'render_market_chart',
   'get_datetime',
   'code_execution',
   'random_number',

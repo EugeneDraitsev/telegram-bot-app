@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 import type { Message } from 'grammy/types'
 
+import type { MarketSeries } from '../services/market-history'
 import {
   type ChatAdminApi,
   getMessageSafetyIdentifier,
@@ -22,6 +23,7 @@ export interface RegisteredToolMedia {
 
 interface ToolContext {
   message: Message
+  marketSeries?: MarketSeries[]
   api?: ChatAdminApi & Partial<MediaResolverApi>
   /** The chat memory the model last saw, for update_memory's change check. */
   chatMemory?: string

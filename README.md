@@ -21,6 +21,8 @@ question to identify it explicitly. New questions get separate replies.
 | Task | Example |
 | --- | --- |
 | Ask a question | `/q Why is the sky blue?` |
+| Check rates and market quotes | `/q How much is 100 ADA in PLN?` or `/q Compare NVDA and SPY` |
+| Plot historical prices | `/q Chart Tesla over the last 10 days` or `/q Compare TSLA and SPY over 30 trading sessions` |
 | Ask about a message, photo or recording | Reply to it with `/q` or `/q What happens here?` |
 | Ask for a more detailed analysis | `/o Compare these two approaches` |
 | Create or edit media | `/e` for images, `/gif` for animation, `/omni` for video |
@@ -35,9 +37,11 @@ asked. AI-enabled history retains messages and Telegram file IDs for 24 hours.
 
 All 12 Lambda functions run Bun AOT on AWS Graviton (ARM64) with the
 `provided.al2023` runtime. The webhook routes updates to FIFO queues. Separate
-workers record activity, reply to commands and run the agent. CloudWatch and SNS
-alert on ingress failures, configuration read errors, failed digests and
-dead-letter queues.
+workers record activity, handle commands and run the agent.
+
+The agent worker routes messages in chat order. It sends new requests to a
+standard SQS queue so the same worker can answer them in parallel. Edits and
+clarifications go to the matching pending reply in Redis.
 
 <a href=".github/architecture-overview-light.svg">
   <picture>
@@ -50,17 +54,18 @@ DynamoDB controls AI access. The reply gate checks whether to reply and
 screens for cyber abuse together using memory and up to 10 earlier messages.
 If OpenAI Decisions is unavailable, Gemini Decisions receives the same context.
 Registered agent commands skip the reply gate and get a separate safety check.
-Redis leases protect against duplicate replies during queue retries.
+Redis leases protect against duplicate replies during queue retries. CloudWatch
+and SNS alert on ingress failures, configuration read errors, failed digests
+and dead-letter queues.
 
 <details>
 <summary>Message routing, command safety and live statistics diagrams</summary>
 
 ### Message path
 
-The agent FIFO routes messages in chat order. A standard SQS queue lets the
-same worker generate independent answers in parallel. Successful replies go
-back to the activity queue for history only. Enable Telegram `edited_message`
-updates to receive corrections.
+Each answer replies to its original message and goes back to the activity
+queue for history only. Enable Telegram `edited_message` updates to receive
+corrections.
 
 <a href=".github/architecture-message-path-light.svg">
   <picture>

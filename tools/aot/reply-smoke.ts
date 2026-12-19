@@ -43,9 +43,23 @@ function provider({ hostname, pathname }: URL) {
         },
       }
     case 'quote.cnbc.com':
-      return { FormattedQuoteResult: { FormattedQuote: [{ last: '72' }] } }
+      return {
+        FormattedQuoteResult: {
+          FormattedQuote: [{ symbol: '@LCO.1', last: '72' }],
+        },
+      }
     case 'www.okx.com':
-      return { data: [{ instId: 'BTC-USDT', last: '90000', open24h: '89000' }] }
+      return {
+        code: '0',
+        data: [
+          {
+            instId: 'BTC-USDT',
+            last: '90000',
+            open24h: '89000',
+            ts: String(Date.now()),
+          },
+        ],
+      }
     case 'api.tavily.com':
       return { results: [] }
     default:

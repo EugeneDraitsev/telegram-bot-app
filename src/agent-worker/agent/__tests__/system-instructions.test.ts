@@ -14,6 +14,9 @@ describe('agent instructions', () => {
     for (const name of names) expect(available).toContain(name)
     for (const name of [
       'web_search',
+      'get_market_quote',
+      'get_market_history',
+      'render_market_chart',
       'generate_or_edit_image',
       'generate_video_with_omni',
       'generate_music_with_lyria',

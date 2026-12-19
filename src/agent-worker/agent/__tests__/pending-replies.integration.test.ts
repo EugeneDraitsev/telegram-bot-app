@@ -3,6 +3,7 @@ import { mock, spyOn } from 'bun:test'
 import type { Message } from 'grammy/types'
 
 import * as tools from '../../tools'
+import { marketQuoteTool } from '../../tools/market-quote.tool'
 import { runAgenticLoop } from '../agentic-loop'
 import * as commandSafety from '../command-safety'
 import * as decisions from '../decisions'
@@ -147,6 +148,61 @@ describe('pending Telegram replies', () => {
     expect(await classify({ ...rate, text: 'next edit' }, 90)).toBe(false)
     expect(decide).toHaveBeenCalledTimes(1)
   })
+
+  test('an edit during ETH lookup can get a fresh ADA quote in the same reply', async () => {
+    const request = { ...rate, text: 'Бот какой курс эфира' }
+    const edit = { ...rate, text: 'Бот какой курс кардано щас?' }
+    await openReply(request)
+    spyOn(decisions, 'requestDecisions').mockResolvedValue(scores(1, []))
+    spyOn(tools, 'getAgentTools').mockResolvedValue([marketQuoteTool])
+    const ticker = (instId: string, last: string) =>
+      Response.json({
+        code: '0',
+        data: [{ instId, last, ts: String(Date.now()) }],
+      })
+    const fetch = spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        Object.assign(
+          async () => {
+            await classify(edit, 91)
+            return ticker('ETH-USDT', '1560')
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      )
+      .mockResolvedValueOnce(ticker('ADA-USDT', '0.1326'))
+    const model = mockModel(
+      {
+        toolCalls: [
+          toolCall('1', 'get_market_quote', { kind: 'crypto', symbol: 'ETH' }),
+        ],
+      },
+      {
+        toolCalls: [
+          toolCall('2', 'get_market_quote', { kind: 'crypto', symbol: 'ADA' }),
+        ],
+      },
+      'ADA/USDT 0.1326',
+    )
+    await generate(request)
+    expect(
+      fetch.mock.calls.map(([url]) =>
+        new URL(String(url)).searchParams.get('instId'),
+      ),
+    ).toEqual(['ETH-USDT', 'ADA-USDT'])
+    expect(JSON.stringify(model.mock.calls[1][0].messages)).toContain(edit.text)
+    const context = JSON.stringify(model.mock.calls[2][0].messages)
+    expect(context).toContain('ADA/USDT')
+    expect(context).toContain('0.1326')
+    expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
+    expect(delivery.sendResponses).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replyToMessageId: request.message_id,
+        responses: [{ type: 'text', text: 'ADA/USDT 0.1326' }],
+      }),
+    )
+  })
+
   test('the model sees the original request, each replacement and the source of a clarification', async () => {
     await openReply(rate)
     spyOn(decisions, 'requestDecisions')

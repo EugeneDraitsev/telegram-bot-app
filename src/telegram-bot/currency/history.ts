@@ -14,7 +14,7 @@ const timeout = 4_000
  * One day of EUR-based rates for every currency and the major coins, from a
  * daily dataset on a CDN: free, keyless and with a file per date.
  */
-const fetchRates = async (date: string) => {
+export const fetchDailyRates = async (date: string) => {
   const response = await fetch(
     `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${date}/v1/currencies/eur.min.json`,
     { signal: globalThis.AbortSignal.timeout(timeout) },
@@ -24,11 +24,13 @@ const fetchRates = async (date: string) => {
     throw new Error(`Currency history HTTP error: ${response.status}`)
   }
 
-  const { eur }: { eur: Record<string, number> } = await response.json()
+  const { eur, date: asOf }: { eur: Record<string, number>; date: string } =
+    await response.json()
 
-  return Object.fromEntries(
+  const rates = Object.fromEntries(
     Object.entries(eur).map(([code, rate]) => [code.toUpperCase(), rate]),
   )
+  return { rates, asOf }
 }
 
 /**
@@ -46,7 +48,7 @@ export const getCurrencyHistory = async (): Promise<CurrencyHistoryDay[]> => {
     fetchBrentHistory(BRENT_DAYS_BACK),
     Promise.all(
       dates.map((date) =>
-        fetchRates(date).catch((error) => {
+        fetchDailyRates(date).catch((error) => {
           logger.warn({ date, error }, 'currency.history_day_failed')
           return undefined
         }),
@@ -55,7 +57,7 @@ export const getCurrencyHistory = async (): Promise<CurrencyHistoryDay[]> => {
   ])
 
   return dates.flatMap((date, index) => {
-    const rates = days[index]
+    const rates = days[index]?.rates
     if (!rates) return []
 
     const prices: Record<string, number | undefined> = {

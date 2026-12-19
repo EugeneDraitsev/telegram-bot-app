@@ -16,7 +16,10 @@ describe('systemInstructions', () => {
 
   test('keeps eager search guidance', () => {
     expect(systemInstructions).toContain(
-      'If there is any chance the answer depends on fresh, uncertain, ambiguous, newly released, or possibly misspelled real-world information, use search first',
+      'market quotes and exchange rates with the market data tool first',
+    )
+    expect(systemInstructions).toContain(
+      'real-world information, use search first',
     )
     expect(systemInstructions).toContain('When in doubt, search')
     expect(systemInstructions).toContain(
