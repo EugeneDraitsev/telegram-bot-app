@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+import sharp from 'sharp'
 
 import { invoke } from './offline.js'
 
@@ -72,10 +73,10 @@ if (native) {
       task,
     )) as { statusCode: number; body: string }
     assert.equal(renderer.statusCode, 200)
-    assert.equal(
-      Buffer.from(renderer.body, 'base64').subarray(0, 8).toString('hex'),
-      '89504e470d0a1a0a',
-    )
+    const png = Buffer.from(renderer.body, 'base64')
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    const { channels } = await sharp(png).stats()
+    assert.ok(channels[0].min < channels[0].max, 'Expected visible text')
     console.log('Verified packaged Sharp PNG with the isolated layer')
   } finally {
     await rm(task, { recursive: true, force: true })

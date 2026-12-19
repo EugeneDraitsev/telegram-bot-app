@@ -62,6 +62,8 @@ const env = {
   TEMP: process.env.TEMP,
   TMP: process.env.TMP,
   FFMPEG_PATH: process.env.FFMPEG_PATH,
+  FONTCONFIG_PATH:
+    process.platform === 'linux' ? process.cwd() + '/fonts' : undefined,
   WEBSOCKET_CONNECTIONS_TABLE_NAME: 'connections',
   WEBSOCKET_CONNECTIONS_CHAT_ID_INDEX_NAME: 'by-chat',
   WEBSOCKET_BROADCAST_ENDPOINT: 'example.invalid',
