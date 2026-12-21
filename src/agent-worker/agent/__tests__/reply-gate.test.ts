@@ -564,18 +564,21 @@ describe('shouldEngageWithMessage', () => {
     expect(request(1).input.currentRequest).toBe(direct)
     expect(request(2).input.isReplyToOurBot).toBe(true)
     expect(request().rules).toBe(request(1).rules)
-    expect(request(2).rules).toContain(
-      'Reactions, laughter, praise, thanks and side comments do not.',
-    )
+    expect(request(2).rules).toBe(request().rules)
   })
 
-  test('retains the guidance for ambiguous group text and vocatives', async () => {
-    await classify('Придумала тебе развлечение')
-    const { rules } = request()
-    expect(rules).toContain('Second-person words')
-    expect(rules).toContain('"Придумала тебе развлечение" -> IGNORE')
-    expect(rules).toContain('"хочу ландшафтный дизайн нагенерить" -> IGNORE')
-    expect(rules).toContain('A natural-language vocative such as "бот, ..."')
-    expect(rules).toContain('The vocative can stand anywhere in the message')
+  test('keeps a direct request separate from the author’s own quoted message', async () => {
+    const text = 'Бот сравни их'
+    const target = { from: message.from, text: 'Тьюринг и Хоппер' }
+    send.mockResolvedValueOnce(response(0, 0.9))
+    await expect(classify(text, target)).resolves.toBe(true)
+    const { input, rules } = request()
+    expect(input).toMatchObject({
+      currentRequest: text,
+      repliedToMessage: target.text,
+      isReplyToOurBot: false,
+      isReplyToAnotherBot: false,
+    })
+    expect(rules).not.toContain(target.text)
   })
 })

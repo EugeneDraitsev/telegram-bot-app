@@ -138,7 +138,10 @@ bun run aot:smoke
 Use `bun run fmt` to format code and `bun run audit` to check dependencies.
 The AOT smoke test uses local substitutes for AWS, Redis, Telegram and model
 providers. It requires FFmpeg. The optional `bun run eval:command-safety`
-makes live classification calls with `OPENAI_API_KEY`.
+and `bun run eval:reply-gate` checks make live classification calls with
+`OPENAI_API_KEY`. The reply gate check uses synthetic conversations and
+prints the reply score for each case. It does not read chat data or send
+Telegram messages.
 
 ## Deployment
 

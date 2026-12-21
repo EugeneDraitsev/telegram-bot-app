@@ -15,6 +15,7 @@
     "tsc": "tsc --noEmit",
     "test": "bun test",
     "eval:command-safety": "bun tools/evaluate-command-safety.mts",
+    "eval:reply-gate": "bun tools/evaluate-reply-gate.mts",
     "test:coverage": "bun test --coverage",
     "audit": "bun audit",
     "outdated": "bun outdated --recursive",
