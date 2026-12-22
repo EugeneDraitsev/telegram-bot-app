@@ -50,7 +50,10 @@ clarifications go to the matching pending reply in Redis.
   </picture>
 </a>
 
-DynamoDB controls AI access. The reply gate checks whether to reply and
+DynamoDB controls AI access. In groups, a reply to another person can start
+a new bot answer only if it addresses the bot in its own text or caption.
+It can still clarify a pending request. Replies to the bot count as likely
+follow-ups even without a mention. The reply gate checks whether to reply and
 screens for cyber abuse together using memory and up to 10 earlier messages.
 If OpenAI Decisions is unavailable, Gemini Decisions receives the same context.
 Registered agent commands skip the reply gate and get a separate safety check.

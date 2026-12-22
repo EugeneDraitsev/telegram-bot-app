@@ -392,6 +392,23 @@ describe('pending Telegram replies', () => {
     ).toBeUndefined()
     expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
   })
+  test('a reply to another participant can clarify their pending request but cannot start a second answer without addressing us', async () => {
+    await openReply(player)
+    const detail = {
+      ...other('за прошлый год'),
+      reply_to_message: { ...player, reply_to_message: undefined },
+    }
+    spyOn(decisions, 'requestDecisions')
+      .mockResolvedValueOnce(scores(0.99, [0.01]))
+      .mockResolvedValueOnce(scores(0.01, [0.98]))
+    expect(await classify(detail)).toBe(false)
+    expect(await followReply(player)!.read('poll')).toEqual([])
+    expect(await classify({ ...detail, message_id: 14 })).toBe(false)
+    expect(await followReply(player)!.read('poll')).toEqual([
+      expect.objectContaining({ sourceMessageId: 14, addedText: detail.text }),
+    ])
+  })
+
   test('drops ambiguous, refused and unsafe updates, respects explicit targets and topics', async () => {
     await openReply(player)
     await openReply(rate)

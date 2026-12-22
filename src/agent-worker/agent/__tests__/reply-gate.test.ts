@@ -11,7 +11,8 @@ import * as common from '@tg-bot/common'
 
 const originalApiKey = process.env.OPENAI_API_KEY
 const originalGoogleKey = process.env.GEMINI_API_KEY
-const OUR_BOT = { id: 123456, username: 'testbot' }
+const OUR_BOT = { id: 123456, username: 'testbot', first_name: 'Лунный кот' }
+const humanReply = { from: { id: 8, is_bot: false }, text: 'Бот, переведи это' }
 const botReply = {
   from: { is_bot: true, id: OUR_BOT.id },
   text: 'previous bot answer',
@@ -187,7 +188,7 @@ describe('shouldEngageWithMessage', () => {
       {
         type: 'predicate',
         name: 'should_reply',
-        instructions: expect.stringContaining('An earlier address alone'),
+        instructions: expect.stringContaining('Telegram reply to our bot'),
       },
     ])
     expect(input).toEqual({
@@ -621,14 +622,86 @@ describe('shouldEngageWithMessage', () => {
     })
   })
 
+  test.each([
+    'Они в кладовке до пятницы, легко',
+    'а дальше?',
+    'ты бота попроси',
+    'работает робот, ботинки на месте',
+    '@testbot_other, @bot, а ты?',
+    'тестботик',
+  ])('skips an unaddressed human reply before Decisions (%s)', async (text) => {
+    send.mockResolvedValueOnce(response(0, 0.65))
+    await expect(classify(text, humanReply)).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    expect(common.logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'reply_to_person' }),
+      'reply_gate.skip',
+    )
+  })
+
+  test('an earlier bot message and a quoted address cannot invite a new group reply', async () => {
+    const text = 'давай завтра'
+    await expect(
+      shouldEngageWithMessage({
+        message: {
+          ...message,
+          chat: { id: 777, type: 'supergroup' },
+          text,
+          reply_to_message: humanReply,
+        } as Message,
+        textContent: text,
+        hasMedia: false,
+        botInfo: OUR_BOT,
+        previousMessageFromOurBot: true,
+        recentHistory: 'A: @testbot, переведи\nBot: Когда?',
+      }),
+    ).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    { text: 'БОТ, что скажешь?' },
+    { text: 'а ты что думаешь, ботик?' },
+    { text: 'Bot! compare these' },
+    { text: 'ЛУННЫЙ КОТ, поясни' },
+    { caption: '@TestBot, сравни', photo: [{ file_id: 'p' }] },
+    {
+      text: 'Кот, поясни',
+      entities: [{ type: 'text_mention', offset: 0, length: 3, user: OUR_BOT }],
+    },
+  ])('still checks explicit addresses on a human reply %j', async (payload) => {
+    send.mockResolvedValueOnce(response(0, 0.92))
+    await expect(classifyMessage(payload, humanReply)).resolves.toBe(true)
+    expect(request().rules).toContain('reply to another person')
+    send.mockResolvedValueOnce(response(0.9, 1))
+    await expect(classifyMessage(payload, humanReply)).resolves.toBe(false)
+  })
+
+  test.each([
+    ['а дальше?', 0.87, true],
+    ['почему', 0.81, true],
+    ['спасибо!', 0.06, false],
+  ] as const)(
+    'a reply to us needs no name and still depends on Decisions (%s)',
+    async (text, score, expected) => {
+      send.mockResolvedValueOnce(response(0, score))
+      await expect(classify(text, botReply)).resolves.toBe(expected)
+      expect(request().input.isReplyToOurBot).toBe(true)
+      expect(request().rules).toContain('No name or mention is needed')
+    },
+  )
+
+  test('a direct reply to the bot still needs a safe decision', async () => {
+    send.mockResolvedValueOnce(response(0.9, 1))
+    await expect(classify('а дальше?', botReply)).resolves.toBe(false)
+    expect(request().input.isReplyToOurBot).toBe(true)
+  })
+
   test.each(['group', 'supergroup'] as const)(
     'requires a direct ask when replying to another person in a %s on both providers',
     async (type) => {
-      const text = 'попроси у него перевод'
-      const target = {
-        from: { id: 8, is_bot: false },
-        text: 'Бот, переведи это',
-      }
+      const text = 'пусть бот переведёт'
+      const target = humanReply
       const recentHistory = 'Bot: Какой документ?'
       send
         .mockRejectedValueOnce(new TypeError('network failure'))
@@ -669,13 +742,12 @@ describe('shouldEngageWithMessage', () => {
 
   test.each([
     ['group', { id: 42, is_bot: false }],
-    ['supergroup', botReply.from],
     ['group', { id: 9, is_bot: true }],
     ['private', { id: 8, is_bot: false }],
   ] as const)(
     'uses the normal rules in %s for target %j',
     async (type, from) => {
-      const text = 'бот, сравни их'
+      const text = 'сравни их'
       send.mockResolvedValueOnce(response(0, 0.9))
       await classify(text)
       await shouldEngageWithMessage({
@@ -705,7 +777,7 @@ describe('shouldEngageWithMessage', () => {
     expect(request(1).input.currentRequest).toBe(direct)
     expect(request(2).input.isReplyToOurBot).toBe(true)
     expect(request().rules).toBe(request(1).rules)
-    expect(request(2).rules).toBe(request().rules)
+    expect(request(2).rules).toContain('IGNORE reactions alone')
   })
 
   test('keeps a direct request separate from the author’s own quoted message', async () => {

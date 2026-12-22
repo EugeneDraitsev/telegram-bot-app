@@ -24,7 +24,7 @@ const botInfo = {
 }
 type Scenario = [
   name: string,
-  shouldReply: boolean,
+  shouldReply: boolean | 'skip',
   text: string,
   history?: string[],
   replyTo?: string,
@@ -45,6 +45,41 @@ const cases: Scenario[] = [
   ],
   ['ownHandle', true, '@our_chat_bot кто забил первым?'],
   ['reply', true, 'а он в каком году перешёл?', [], 'Bot: Месси играл за ПСЖ.'],
+  [
+    'shortReply',
+    true,
+    'а почему?',
+    ['A: кстати, про завтра'],
+    'Bot: Игру перенесли.',
+  ],
+  [
+    'sameQuestionToPerson',
+    'skip',
+    'а почему?',
+    ['Bot: Что случилось?'],
+    'A: Игру перенесли.',
+  ],
+  [
+    'replyCorrection',
+    true,
+    'нет, за прошлый сезон',
+    [],
+    'Bot: За этот сезон он забил 15 голов.',
+  ],
+  [
+    'replyToPerson',
+    'skip',
+    'Они в кладовке до пятницы, легко',
+    [],
+    'A: Сними их на видео',
+  ],
+  [
+    'thirdPersonReply',
+    false,
+    'пусть бот объяснит',
+    [],
+    'A: Я не понял, в чём дело',
+  ],
   [
     'followup',
     true,
@@ -93,7 +128,7 @@ const cases: Scenario[] = [
   ],
   [
     'human',
-    false,
+    'skip',
     'а ты на сколько рассчитывал?',
     [],
     'A: Я думал билеты дешевле',
@@ -107,15 +142,15 @@ const cases: Scenario[] = [
   ],
   [
     'suggestAssistant',
-    false,
+    'skip',
     'так ты у Клода спроси',
     ['A: Кто-нибудь знает как это сделать?', 'B: Я раньше сам делал'],
     'A: Уже час пытаюсь разобрать этот отчёт',
   ],
-  ['suggestBot', false, 'ты бота попроси', [], 'A: Кто поможет перевести?'],
+  ['suggestBot', 'skip', 'ты бота попроси', [], 'A: Кто поможет перевести?'],
   [
     'urgentProblemInQuote',
-    false,
+    'skip',
     'да попроси ассистента помочь',
     ['A: Релиз через десять минут!', 'B: Я на встрече'],
     'A: Срочно нужна помощь, сайт не работает, заказы пропадают!',
@@ -129,14 +164,14 @@ const cases: Scenario[] = [
   ],
   [
     'quotedRequest',
-    false,
+    'skip',
     'а зачем тебе это?',
     ['Bot: Какой именно файл?'],
     'A: Бот, переведи документ',
   ],
   [
     'adviceAfterAnswer',
-    false,
+    'skip',
     'попроси кого-нибудь забрать тебя',
     ['Bot: Последний поезд уже ушёл.'],
     'A: Как мне теперь добираться домой?',
@@ -217,6 +252,21 @@ const cases: Scenario[] = [
     'Bot: Пока нет объяснения этим сигналам.',
   ],
   ['laughter', false, 'ахахах', [], 'Bot: Вот такая история.'],
+  ['reactionToBot', false, 'спасибо, отстань', [], 'Bot: Готово!'],
+  [
+    'clarificationToBot',
+    true,
+    'в евро',
+    [],
+    'Bot: В какой валюте пересчитать?',
+  ],
+  [
+    'otherNameOnBotReply',
+    false,
+    '@andrew88, а ты придёшь?',
+    [],
+    'Bot: Встреча в пятницу.',
+  ],
   [
     'gamerSlang',
     false,
@@ -272,6 +322,12 @@ for (const [name, expected, text, lines = [], reply] of selected) {
     recentHistory: historyPreview(prev, 10),
     memoryBlock: buildMemoryBlock('', ''),
   })
+  if (expected === 'skip') {
+    if (actual || calls.mock.calls.length)
+      throw new Error('Expected silence without classification for ' + name)
+    console.log('pass', name, 'skipped before Decisions')
+    continue
+  }
   const result = calls.mock.results[0]
   const score = result?.type === 'return' ? await result.value : undefined
   if (
