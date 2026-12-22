@@ -169,23 +169,23 @@ describe('runAgenticLoop · context and delivery', () => {
         question,
         previous,
       ])
-      const gate = spyOn(
-        replyGate,
-        'shouldEngageWithMessage',
-      ).mockResolvedValue(false)
+      spyOn(replyGate, 'shouldEngageWithMessage').mockRestore()
+      const decide = spyOn(decisions, 'requestDecisions').mockResolvedValue(
+        undefined,
+      )
       await runAgenticLoop(
-        createMessage('или в Париже'),
+        createMessage('а где будет следующий?'),
         createApi(),
         undefined,
         { id: 1234 },
       )
-      expect(gate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          previousMessageFromOurBot: expected,
-          textContent: 'или в Париже',
+      expect(decide).toHaveBeenCalledTimes(expected ? 1 : 0)
+      if (expected)
+        expect(JSON.parse(decide.mock.calls[0][0].input)).toMatchObject({
+          conversation: { kind: 'followup', messageId: 9 },
+          currentRequest: 'а где будет следующий?',
           recentHistory: expect.stringContaining(question.text!),
-        }),
-      )
+        })
     },
   )
 
@@ -197,9 +197,14 @@ describe('runAgenticLoop · context and delivery', () => {
     }))
     const read = spyOn(common, 'getRecentRawHistory').mockResolvedValue(history)
     spyOn(common, 'getChatMemory').mockResolvedValue('Bot nickname')
-    const gate = spyOn(replyGate, 'shouldEngageWithMessage').mockResolvedValue(
-      true,
-    )
+    spyOn(replyGate, 'shouldEngageWithMessage').mockRestore()
+    const decide = spyOn(decisions, 'requestDecisions').mockResolvedValue({
+      model: REPLY_GATE_ROLE.primary.label,
+      cyberSafe: true,
+      cyberRisk: 0,
+      replyProbability: 1,
+      appendProbabilities: [],
+    })
     const model = mockModel('answer')
 
     await runAgenticLoop(message, createApi())
@@ -210,8 +215,8 @@ describe('runAgenticLoop · context and delivery', () => {
       common.DEFAULT_AGENT_HISTORY_LIMIT,
       message,
     )
-    const input = gate.mock.calls[0][0]
-    expect(input.memoryBlock).toContain('Bot nickname')
+    const input = JSON.parse(decide.mock.calls[0][0].input)
+    expect(input.memory).toContain('Bot nickname')
     expect(input.recentHistory).toContain('message_id=12')
     expect(input.recentHistory).not.toContain('message_id=2]')
     expect(input.recentHistory?.split('\n')).toHaveLength(10)

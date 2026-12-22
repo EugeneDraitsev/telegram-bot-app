@@ -4,7 +4,6 @@ import type { Context } from 'grammy/web'
 import type { AgentEditPayload, AgentPayload } from '../telegram-bot/agent'
 import {
   type AnswerContext,
-  historyPreview,
   loadAgentHistory,
   REPLY_GATE_ROLE,
   resolveAgentChatRole,
@@ -105,7 +104,7 @@ export const processAgentWorker = async (
             botInfo: effectiveBotInfo,
             textContent: getMessageText(message),
             hasMedia: !!message.caption,
-            recentHistory: historyPreview(await loadAgentHistory(message), 10),
+            history: await loadAgentHistory(message),
           })
           return
         }

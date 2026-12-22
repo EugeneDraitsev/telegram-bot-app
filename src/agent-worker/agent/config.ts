@@ -1,5 +1,7 @@
 // Agent configuration constants
 
+export const GATE_HISTORY_LIMIT = 10
+
 // Delivery
 export const MAX_CAPTION_LENGTH = 1024
 export const MAX_TEXT_LENGTH = 4096

@@ -359,7 +359,6 @@ describe('pending Telegram replies', () => {
       .mockResolvedValueOnce(scores(0.03, [0.15]))
       .mockResolvedValueOnce(scores(0.01, [0.1]))
       .mockResolvedValueOnce(scores(0.99, [0.03]))
-      .mockResolvedValueOnce(scores(0.09, []))
     const results: boolean[] = []
     const search = mock(async () => {
       if (!results.length) {
@@ -387,11 +386,32 @@ describe('pending Telegram replies', () => {
     results.push(await classify(other('или в барсе', 17)))
     expect(search).toHaveBeenCalledTimes(2)
     expect(results).toEqual([false, false, false, true, false])
-    expect(
-      JSON.parse(decide.mock.calls.at(-1)![0].input).pendingReplies,
-    ).toBeUndefined()
+    expect(decide).toHaveBeenCalledTimes(4)
+    expect(JSON.parse(decide.mock.calls.at(-1)![0].input).botAddress).toBe(
+      'бот',
+    )
     expect(delivery.sendResponses).toHaveBeenCalledTimes(1)
   })
+  test('a guess after an already accepted question cannot become a split request', async () => {
+    await openReply(player)
+    const decide = spyOn(decisions, 'requestDecisions').mockResolvedValue(
+      scores(1, [0.01]),
+    )
+    const text = 'или в 2019'
+    expect(
+      await gate.shouldEngageWithMessage({
+        message: { ...player, message_id: 11, text },
+        textContent: text,
+        hasMedia: false,
+        history: [player],
+      }),
+    ).toBe(false)
+    expect(
+      JSON.parse(decide.mock.calls[0][0].input).pendingReplies,
+    ).toHaveLength(1)
+    expect(await followReply(player)!.read('poll')).toEqual([])
+  })
+
   test('a reply to another participant can clarify their pending request but cannot start a second answer without addressing us', async () => {
     await openReply(player)
     const detail = {

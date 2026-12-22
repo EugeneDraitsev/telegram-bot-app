@@ -50,11 +50,18 @@ clarifications go to the matching pending reply in Redis.
   </picture>
 </a>
 
-DynamoDB controls AI access. In groups, a reply to another person can start
-a new bot answer only if it addresses the bot in its own text or caption.
-It can still clarify a pending request. Replies to the bot count as likely
-follow-ups even without a mention. The reply gate checks whether to reply and
-screens for cyber abuse together using memory and up to 10 earlier messages.
+DynamoDB controls AI access. In groups, the bot considers replies to its own
+messages and direct addresses. Decisions checks possible nicknames declared
+in memory, such as “Бота зовут Луна” or “The bot is called Clock”.
+
+For other messages, the sender must be continuing an exchange with the bot
+or completing their own request across consecutive messages. The gate looks
+back up to five minutes and ten messages in the same topic for these connections.
+Direct replies to the bot have no such time limit. Anyone can still clarify a
+pending request.
+
+The reply gate checks intent and cyber abuse together in one Decisions request
+using memory and up to 10 earlier messages.
 If OpenAI Decisions is unavailable, Gemini Decisions receives the same context.
 Registered agent commands skip the reply gate and get a separate safety check.
 Redis leases protect against duplicate replies during queue retries. CloudWatch
@@ -143,7 +150,7 @@ The AOT smoke test uses local substitutes for AWS, Redis, Telegram and model
 providers. It requires FFmpeg. The optional `bun run eval:command-safety`
 and `bun run eval:reply-gate` checks make live classification calls with
 `OPENAI_API_KEY`. The reply gate check uses synthetic conversations and
-prints the reply score for each case. It does not read chat data or send
+verifies both expected skips and model scores. It does not read chat data or send
 Telegram messages.
 
 ## Deployment
