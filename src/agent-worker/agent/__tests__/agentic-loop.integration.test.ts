@@ -6,7 +6,9 @@ import * as recordings from '../../services/recording-understanding'
 import * as agentTools from '../../tools'
 import { runAgenticLoop } from '../agentic-loop'
 import * as commandSafety from '../command-safety'
+import * as decisions from '../decisions'
 import * as delivery from '../delivery'
+import { REPLY_GATE_ROLE } from '../models'
 import * as replyGate from '../reply-gate'
 import {
   createMessage,
@@ -50,6 +52,41 @@ describe('runAgenticLoop · context and delivery', () => {
     expect(common.getRecentRawHistory).not.toHaveBeenCalled()
     expect(model).not.toHaveBeenCalled()
     expect(loadMedia).not.toHaveBeenCalled()
+  })
+
+  test('a standalone supergroup sticker never triggers Decisions or an answer', async () => {
+    spyOn(replyGate, 'shouldEngageWithMessage').mockRestore()
+    const decide = spyOn(decisions, 'requestDecisions').mockResolvedValue({
+      model: REPLY_GATE_ROLE.primary.label,
+      cyberSafe: true,
+      cyberRisk: 0,
+      replyProbability: 0.55,
+      appendProbabilities: [],
+    })
+    const api = createApi()
+    const loadMedia = mock()
+    const enqueueAnswer = mock()
+    const sticker = {
+      ...createMessage(''),
+      chat: { id: 123, type: 'supergroup', title: 'Test' },
+      text: undefined,
+      sticker: {
+        file_id: 'webp',
+        emoji: '😁',
+        is_video: false,
+        is_animated: false,
+      },
+    } as Message
+    await runAgenticLoop(sticker, api, undefined, undefined, {
+      loadMedia,
+      enqueueAnswer,
+    })
+
+    expect(decide).not.toHaveBeenCalled()
+    expect(enqueueAnswer).not.toHaveBeenCalled()
+    expect(loadMedia).not.toHaveBeenCalled()
+    expect(api.setMessageReaction).not.toHaveBeenCalled()
+    expect(delivery.sendResponses).not.toHaveBeenCalled()
   })
 
   test('an ignored private forward triggers no download, inspection, reaction or reply', async () => {

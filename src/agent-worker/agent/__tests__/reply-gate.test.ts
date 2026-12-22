@@ -52,13 +52,22 @@ function request(index = 0) {
     rules: body.questions[1]?.instructions,
   }
 }
-function classify(text: string, replyTo?: object) {
+function classifyMessage(payload: object, replyTo?: object) {
+  const current = {
+    ...message,
+    text: undefined,
+    ...payload,
+    reply_to_message: replyTo,
+  } as Message
   return shouldEngageWithMessage({
-    message: { ...message, text, reply_to_message: replyTo } as Message,
-    textContent: text,
-    hasMedia: false,
+    message: current,
+    textContent: common.getMessageText(current),
+    hasMedia: common.collectMediaFileRefs(current).length > 0,
     botInfo: OUR_BOT,
   })
+}
+function classify(text: string, replyTo?: object) {
+  return classifyMessage({ text }, replyTo)
 }
 
 describe('shouldEngageWithMessage', () => {
@@ -84,6 +93,66 @@ describe('shouldEngageWithMessage', () => {
   test('skips classification for an empty message without media', async () => {
     await expect(classify('')).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['static sticker', { sticker: { file_id: 'webp', emoji: '😁' } }],
+    [
+      'forwarded video sticker',
+      {
+        sticker: { file_id: 'webm', is_video: true },
+        forward_origin: { type: 'user' },
+      },
+    ],
+    ['animated sticker', { sticker: { file_id: 'tgs', is_animated: true } }],
+    ['GIF', { animation: { file_id: 'gif' }, document: { file_id: 'gif' } }],
+    ['emoji-captioned GIF', { animation: { file_id: 'clip' }, caption: '😂' }],
+    ['GIF file', { document: { file_id: 'file', mime_type: 'image/gif' } }],
+    ['dice', { dice: { emoji: '🎲', value: 3 } }],
+    ['service message', { pinned_message: botReply }],
+  ] as const)(
+    'ignores a group %s even in reply to bot media',
+    async (_, payload) => {
+      const target = { ...botReply, photo: [{ file_id: 'target' }] }
+      await expect(classifyMessage(payload, target)).resolves.toBe(false)
+      expect(send).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each(['😁', '👀 👍🏽', '👨‍👩‍👧‍👦\n🇸🇪', '❤️', '1️⃣', '\u200b🤣'])(
+    'ignores a group emoji reaction %s even after a bot reply',
+    async (text) => {
+      await expect(classify(text, botReply)).resolves.toBe(false)
+      expect(send).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each(['1', '42', 'бот, что значит 😁?', '👀 а дальше?'])(
+    'still classifies text replying to a sticker (%s)',
+    async (text) => {
+      send.mockResolvedValueOnce(response(0, 1))
+      await expect(
+        classify(text, { sticker: { file_id: 'webp' } }),
+      ).resolves.toBe(true)
+      expect(request().input.currentRequest).toBe(text)
+    },
+  )
+
+  test.each([
+    [
+      'captioned GIF',
+      { animation: { file_id: 'clip' }, caption: 'бот, объясни' },
+    ],
+    ['photo', { photo: [{ file_id: 'photo' }] }],
+    ['voice note', { voice: { file_id: 'voice' } }],
+    [
+      'private sticker',
+      { chat: { id: 123, type: 'private' }, sticker: { file_id: 'webp' } },
+    ],
+  ] as const)('still classifies a %s', async (_, payload) => {
+    send.mockResolvedValueOnce(response(0, 1))
+    await expect(classifyMessage(payload, botReply)).resolves.toBe(true)
+    expect(request().input.isReplyToOurBot).toBe(true)
   })
 
   test('asks both predicates once with a shared input and records one call', async () => {

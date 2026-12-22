@@ -144,6 +144,11 @@ describe('runAgenticLoop · command routing and safety', () => {
       expected: 'Когда играем?',
     },
     {
+      name: 'a sticker',
+      target: { sticker: { file_id: 'sticker' } },
+      expected: 'image/webp',
+    },
+    {
       name: 'a forwarded video without a caption',
       target: {
         forward_origin: { type: 'channel', chat: { id: -10, title: 'News' } },
