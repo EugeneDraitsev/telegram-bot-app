@@ -5,6 +5,7 @@ import { appendUpdate, findPendingReplies } from './pending-replies'
 import {
   type BotIdentity,
   getMessageContextText,
+  getMessageMediaRefs,
   isReplyToAnotherBot,
   isReplyToOurBot,
   logger,
@@ -55,10 +56,31 @@ ENGAGE only if currentRequest itself calls on our bot by botUsername, a known al
 IGNORE advice to the other person, including telling them to ask a bot, AI or someone else. "спроси у нейросети", "пусть бот объяснит", "попроси бота" -> IGNORE. A quoted handle, a third-person reference or a forward is not a direct address.
 repliedToMessage and recentHistory are context only. A question, bot mention or problem there never invites a reply on its own. If unsure, IGNORE.`
 
+function isGroup(message: Message) {
+  return message.chat.type === 'group' || message.chat.type === 'supergroup'
+}
+
+// Keep plain numbers eligible as answers. Only keycaps consume digits.
+const EMOJI_ONLY =
+  /^(?:[#*0-9]\uFE0F?\u20E3|[\s\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Default_Ignorable_Code_Point}])+$/u
+
+function groupSkipReason(message: Message, text: string) {
+  if (!isGroup(message)) return
+  if (text) return EMOJI_ONLY.test(text) ? 'emoji' : undefined
+  if (message.sticker) return 'sticker'
+  if (message.animation || message.document?.mime_type === 'image/gif')
+    return 'animation'
+  // hasMedia includes the reply target. It cannot turn a dice roll or
+  // service event into a request to process the quoted attachment.
+  if (message.reply_to_message && !getMessageMediaRefs(message).length)
+    return 'empty_message'
+  return undefined
+}
+
 function replyInstructionsFor(message: Message) {
   const target = message.reply_to_message?.from
   if (
-    (message.chat.type === 'group' || message.chat.type === 'supergroup') &&
+    isGroup(message) &&
     target &&
     !target.is_bot &&
     message.from &&
@@ -83,12 +105,17 @@ export async function shouldEngageWithMessage(params: {
   const chatId = message.chat?.id
   const messageId = message.message_id
 
-  if (!textContent.trim() && !hasMedia) {
-    logger.info({ chatId, reason: 'empty_message' }, 'reply_gate.skip')
+  const editing = params.editUpdateId !== undefined
+  const text = textContent.trim()
+  const reason =
+    !text && !hasMedia
+      ? 'empty_message'
+      : !editing && groupSkipReason(message, text)
+  if (reason) {
+    logger.info({ chatId, messageId, reason }, 'reply_gate.skip')
     return false
   }
 
-  const editing = params.editUpdateId !== undefined
   const candidates = await findPendingReplies(
     message,
     params.editUpdateId,
