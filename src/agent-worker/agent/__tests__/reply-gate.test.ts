@@ -3,6 +3,7 @@ import { mock, spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
+import { historyPreview } from '../context'
 import { REPLY_GATE_ROLE } from '../models'
 import { followReply, openReply } from '../pending-replies'
 import { shouldEngageWithMessage } from '../reply-gate'
@@ -18,9 +19,17 @@ const botReply = {
   text: 'previous bot answer',
 }
 const message = {
+  date: 1000,
+  message_id: 50,
   from: { id: 42 },
   chat: { id: 777, type: 'group' },
   text: 'бот, расскажи подробнее',
+} as Message
+const priorAnswer = {
+  ...message,
+  ...botReply,
+  date: 990,
+  message_id: 49,
 } as Message
 const predicate = (name: string, probability: number) => ({
   type: 'predicate',
@@ -53,7 +62,11 @@ function request(index = 0) {
     rules: body.questions[1]?.instructions,
   }
 }
-function classifyMessage(payload: object, replyTo?: object) {
+function classifyMessage(
+  payload: object,
+  replyTo?: object,
+  history?: Message[],
+) {
   const current = {
     ...message,
     text: undefined,
@@ -62,6 +75,7 @@ function classifyMessage(payload: object, replyTo?: object) {
   } as Message
   return shouldEngageWithMessage({
     message: current,
+    history,
     textContent: common.getMessageText(current),
     hasMedia: common.collectMediaFileRefs(current).length > 0,
     botInfo: OUR_BOT,
@@ -129,11 +143,11 @@ describe('shouldEngageWithMessage', () => {
   )
 
   test.each(['1', '42', 'бот, что значит 😁?', '👀 а дальше?'])(
-    'still classifies text replying to a sticker (%s)',
+    'still classifies text replying to a sticker from our bot (%s)',
     async (text) => {
       send.mockResolvedValueOnce(response(0, 1))
       await expect(
-        classify(text, { sticker: { file_id: 'webp' } }),
+        classify(text, { from: botReply.from, sticker: { file_id: 'webp' } }),
       ).resolves.toBe(true)
       expect(request().input.currentRequest).toBe(text)
     },
@@ -156,8 +170,121 @@ describe('shouldEngageWithMessage', () => {
     expect(request().input.isReplyToOurBot).toBe(true)
   })
 
+  test.each([
+    ['question', { text: 'как же они это пережили?' }],
+    ['caption', { caption: 'когда выйдет?', photo: [{ file_id: 'photo' }] }],
+    ['media', { video: { file_id: 'video' } }],
+    [
+      'forward',
+      { text: '@testbot, что делать?', forward_origin: { type: 'user' } },
+    ],
+    ['external reply', { text: 'а завтра?', external_reply: {} }],
+  ] as const)(
+    'does not start a group answer from an uninvited %s',
+    async (_, payload) => {
+      send.mockResolvedValueOnce(response(0, 1))
+      await expect(classifyMessage(payload)).resolves.toBe(false)
+      expect(send).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([
+    ['an old answer', { date: 699 }],
+    ['another chat', { chat: { id: 888, type: 'group' } }],
+    ['another forum topic', { is_topic_message: true, message_thread_id: 77 }],
+    ['a different recipient', { reply_to_message: humanReply }],
+    ['a different bot', { from: { id: 999, is_bot: true } }],
+    ['a fake bot name', { from: { id: 11, first_name: 'Bot', is_bot: false } }],
+    ['a forward', { forward_origin: { type: 'user' } }],
+  ] as const)('ignores implicit follow-ups to %s', async (_, change) => {
+    const previous = { ...priorAnswer, ...change } as Message
+    await expect(
+      classifyMessage({ text: 'а почему?' }, undefined, [previous]),
+    ).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test('keeps a direct reply eligible even if the answer is old and missing from history', async () => {
+    send.mockResolvedValueOnce(response(0, 0.9))
+    await expect(
+      classify('а завтра?', { ...priorAnswer, date: 1 }),
+    ).resolves.toBe(true)
+    expect(request().input.isReplyToOurBot).toBe(true)
+  })
+
+  test('matches forum topics before limiting history and ignores regular reply thread IDs', async () => {
+    const topic = { is_topic_message: true, message_thread_id: 22 }
+    const elsewhere = Array.from({ length: 11 }, (_, i) => ({
+      ...message,
+      message_id: 20 + i,
+      text: 'other topic',
+    }))
+    const answer = {
+      ...priorAnswer,
+      ...topic,
+      message_id: 19,
+      reply_to_message: { from: message.from },
+    } as Message
+    send.mockResolvedValueOnce(response(0, 1))
+    await expect(
+      classifyMessage({ text: 'а зачем?', ...topic }, undefined, [
+        answer,
+        ...elsewhere,
+      ]),
+    ).resolves.toBe(true)
+    expect(request().input.recentHistory).not.toContain('other topic')
+    expect(request().input.conversation.messageId).toBe(19)
+    send.mockResolvedValueOnce(response(0, 1))
+    await expect(
+      classifyMessage({ text: 'а зачем?' }, undefined, [
+        { ...priorAnswer, message_thread_id: 18 },
+      ]),
+    ).resolves.toBe(true)
+  })
+
+  test('does not carry a bot conversation past the ten preview limit', async () => {
+    const chatter = Array.from({ length: 10 }, (_, i) => ({
+      ...message,
+      message_id: 21 + i,
+      text: 'ок',
+    }))
+    await expect(
+      classifyMessage({ text: 'продолжай' }, undefined, [
+        { ...priorAnswer, message_id: 20 },
+        ...chatter,
+      ]),
+    ).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test('only the author of an adjacent request fragment can complete it', async () => {
+    const part = { ...message, message_id: 49, text: 'давай попросим бота' }
+    const next = { text: 'перевести письмо' }
+    await expect(
+      classifyMessage(next, undefined, [
+        { ...part, from: { id: 99, first_name: 'B', is_bot: false } },
+      ]),
+    ).resolves.toBe(false)
+    await expect(
+      classifyMessage(next, undefined, [
+        { ...part, forward_origin: { type: 'user' } } as Message,
+      ]),
+    ).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    send.mockResolvedValueOnce(response(0, 1))
+    await expect(classifyMessage(next, undefined, [part])).resolves.toBe(true)
+  })
+
   test('asks both predicates once with a shared input and records one call', async () => {
-    const recentHistory = 'Alice: @testbot, сколько времени?\nBot: 12:00'
+    const history = [
+      {
+        ...message,
+        text: '@testbot, сколько времени?',
+        date: 980,
+        message_id: 48,
+      },
+      priorAnswer,
+    ]
     const memoryBlock = 'The bot is called Clock'
     send.mockResolvedValueOnce(response(0.01, 0.96))
     await expect(
@@ -166,7 +293,7 @@ describe('shouldEngageWithMessage', () => {
         textContent: message.text!,
         hasMedia: false,
         botInfo: OUR_BOT,
-        recentHistory,
+        history,
         memoryBlock,
       }),
     ).resolves.toBe(true)
@@ -188,12 +315,12 @@ describe('shouldEngageWithMessage', () => {
       {
         type: 'predicate',
         name: 'should_reply',
-        instructions: expect.stringContaining('Telegram reply to our bot'),
+        instructions: expect.stringContaining('currentRequest'),
       },
     ])
     expect(input).toEqual({
       currentRequest: message.text,
-      recentHistory,
+      recentHistory: historyPreview(history),
       repliedToMessage: botReply.text,
       memory: memoryBlock,
       botUsername: '@testbot',
@@ -202,8 +329,8 @@ describe('shouldEngageWithMessage', () => {
       hasMedia: false,
       forwarded: false,
     })
-    expect(rules).toContain('follow-up')
-    expect(JSON.stringify(body.questions)).not.toContain('Alice:')
+    expect(rules).toContain('No name or mention is needed')
+    expect(JSON.stringify(body.questions)).not.toContain('сколько времени?')
     expect(JSON.stringify(body.questions)).not.toContain(memoryBlock)
     expect(ai.generateText).not.toHaveBeenCalled()
     expect(common.recordMetric).toHaveBeenCalledTimes(1)
@@ -292,7 +419,7 @@ describe('shouldEngageWithMessage', () => {
     send
       .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
       .mockResolvedValueOnce(geminiResponse(0.1, 0.9))
-    const recentHistory = 'Alex: prev\nBot: answer'
+    const history = [priorAnswer]
     await expect(
       shouldEngageWithMessage({
         message: { ...message, reply_to_message: botReply } as Message,
@@ -300,7 +427,7 @@ describe('shouldEngageWithMessage', () => {
         hasMedia: false,
         memoryBlock: 'Bot nickname',
         botInfo: OUR_BOT,
-        recentHistory,
+        history,
       }),
     ).resolves.toBe(true)
     expect(send).toHaveBeenCalledTimes(2)
@@ -323,7 +450,7 @@ describe('shouldEngageWithMessage', () => {
         },
       },
     })
-    expect(fallback.input.recentHistory).toBe(recentHistory)
+    expect(fallback.input.recentHistory).toBe(historyPreview(history))
     const headers = new Headers(fallback.options?.headers)
     expect(headers.get('x-goog-api-key')).toBe('test-google-key')
     expect(headers.has('authorization')).toBe(false)
@@ -447,8 +574,10 @@ describe('shouldEngageWithMessage', () => {
     expect(ai.generateText).not.toHaveBeenCalled()
   })
 
-  test('keeps an unanswered question and the next guess distinct for both providers', async () => {
-    const recentHistory = 'A: бот, где прошел финал?\nA: вроде в Лондоне'
+  test('keeps possible split requests and guesses distinct for both providers', async () => {
+    const history = [
+      { ...message, message_id: 49, text: 'бот, где прошел финал?' },
+    ]
     send
       .mockRejectedValueOnce(new TypeError('network failure'))
       .mockResolvedValueOnce(geminiResponse(0, 0.02))
@@ -457,17 +586,16 @@ describe('shouldEngageWithMessage', () => {
         message: { ...message, text: 'или в Париже' },
         textContent: 'или в Париже',
         hasMedia: false,
-        previousMessageFromOurBot: false,
-        recentHistory,
+        history,
       }),
     ).resolves.toBe(false)
     const primary = request()
     expect(primary.input).toMatchObject({
-      previousMessageFromOurBot: false,
-      recentHistory,
+      conversation: { kind: 'split', messageId: 49 },
+      recentHistory: historyPreview(history),
       currentRequest: 'или в Париже',
     })
-    expect(primary.rules).toContain('guesses and alternatives')
+    expect(primary.rules).toContain('guesses')
     expect(request(1).input).toEqual(primary.input)
     expect(request(1).body.questions.should_reply.instructions).toBe(
       primary.rules,
@@ -615,7 +743,9 @@ describe('shouldEngageWithMessage', () => {
   )
 
   test('keeps replies to other bots distinct', async () => {
-    await classify('some text', { from: { is_bot: true, id: 999999 } })
+    await classify('@testbot, а ты как считаешь?', {
+      from: { is_bot: true, id: 999999 },
+    })
     expect(request().input).toMatchObject({
       isReplyToAnotherBot: true,
       isReplyToOurBot: false,
@@ -634,7 +764,7 @@ describe('shouldEngageWithMessage', () => {
     await expect(classify(text, humanReply)).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
     expect(common.logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'reply_to_person' }),
+      expect.objectContaining({ reason: 'no_invitation' }),
       'reply_gate.skip',
     )
   })
@@ -652,8 +782,7 @@ describe('shouldEngageWithMessage', () => {
         textContent: text,
         hasMedia: false,
         botInfo: OUR_BOT,
-        previousMessageFromOurBot: true,
-        recentHistory: 'A: @testbot, переведи\nBot: Когда?',
+        history: [priorAnswer],
       }),
     ).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
@@ -672,7 +801,7 @@ describe('shouldEngageWithMessage', () => {
   ])('still checks explicit addresses on a human reply %j', async (payload) => {
     send.mockResolvedValueOnce(response(0, 0.92))
     await expect(classifyMessage(payload, humanReply)).resolves.toBe(true)
-    expect(request().rules).toContain('reply to another person')
+    expect(request().input.botAddress).toBeTruthy()
     send.mockResolvedValueOnce(response(0.9, 1))
     await expect(classifyMessage(payload, humanReply)).resolves.toBe(false)
   })
@@ -702,7 +831,7 @@ describe('shouldEngageWithMessage', () => {
     async (type) => {
       const text = 'пусть бот переведёт'
       const target = humanReply
-      const recentHistory = 'Bot: Какой документ?'
+      const history = [priorAnswer]
       send
         .mockRejectedValueOnce(new TypeError('network failure'))
         .mockResolvedValueOnce(geminiResponse(0, 0.02))
@@ -717,18 +846,16 @@ describe('shouldEngageWithMessage', () => {
         textContent: text,
         hasMedia: false,
         botInfo: OUR_BOT,
-        previousMessageFromOurBot: true,
-        recentHistory,
+        history,
       })
       expect(engage).toBe(false)
       const primary = request()
       expect(primary.input).toMatchObject({
         currentRequest: text,
         repliedToMessage: target.text,
-        recentHistory,
-        previousMessageFromOurBot: true,
+        recentHistory: historyPreview(history),
+        botAddress: 'бот',
       })
-      expect(primary.rules).toContain('reply to another person')
       expect(request(1).input).toEqual(primary.input)
       expect(request(1).body.questions.should_reply.instructions).toBe(
         primary.rules,
@@ -745,12 +872,11 @@ describe('shouldEngageWithMessage', () => {
     ['group', { id: 9, is_bot: true }],
     ['private', { id: 8, is_bot: false }],
   ] as const)(
-    'uses the normal rules in %s for target %j',
+    'requires an address in groups but leaves private requests eligible (%s, %j)',
     async (type, from) => {
       const text = 'сравни их'
       send.mockResolvedValueOnce(response(0, 0.9))
-      await classify(text)
-      await shouldEngageWithMessage({
+      const result = await shouldEngageWithMessage({
         message: {
           ...message,
           chat: { id: 777, type },
@@ -761,7 +887,8 @@ describe('shouldEngageWithMessage', () => {
         hasMedia: false,
         botInfo: OUR_BOT,
       })
-      expect(request(1).rules).toBe(request().rules)
+      expect(result).toBe(type === 'private')
+      expect(send).toHaveBeenCalledTimes(type === 'private' ? 1 : 0)
     },
   )
 

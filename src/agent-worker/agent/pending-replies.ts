@@ -59,6 +59,11 @@ function describeUpdate(
 }
 export type RequestUpdate = ReturnType<typeof describeUpdate>
 
+// Regular Telegram replies can have a thread id without belonging to a forum topic.
+export function replyTopic(message: Message) {
+  return message.is_topic_message ? message.message_thread_id : 0
+}
+
 // One hash per chat topic. Fields are independent Telegram reply targets.
 function scope(message: Message) {
   if (
@@ -68,8 +73,7 @@ function scope(message: Message) {
     message.forward_origin
   )
     return
-  const topic = message.is_topic_message ? message.message_thread_id : 0
-  return `pending-replies:${message.chat.id}:${topic}`
+  return `pending-replies:${message.chat.id}:${replyTopic(message)}`
 }
 
 export async function openReply(message: Message, commandName?: string) {

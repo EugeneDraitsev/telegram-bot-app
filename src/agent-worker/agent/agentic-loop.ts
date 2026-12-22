@@ -12,7 +12,7 @@ import {
 } from '../tools'
 import type { TelegramApi } from '../types'
 import { checkCommandSafety, createCommandSafetyReply } from './command-safety'
-import { DELIVERY_RESERVE_MS } from './config'
+import { DELIVERY_RESERVE_MS, GATE_HISTORY_LIMIT } from './config'
 import {
   buildContextBlock,
   historyPreview,
@@ -46,7 +46,6 @@ import {
   startTypingIndicator,
 } from '@tg-bot/common'
 
-const GATE_HISTORY_LIMIT = 10
 // A history of long captions, quoted messages or albums can outweigh the
 // request itself. Keep unusually large snapshots in this invocation.
 const MAX_ANSWER_JOB_BYTES = 256 * 1024
@@ -293,18 +292,12 @@ export async function runAgenticLoop(
           'loop.reply_gate_bypassed',
         )
       } else if (!options.accepted) {
-        const previousSender = rawHistory.at(-1)?.from
         const shouldRespond = await shouldEngageWithMessage({
           message,
           textContent,
           hasMedia,
           memoryBlock,
-          recentHistory: historyPreview(rawHistory, GATE_HISTORY_LIMIT),
-          previousMessageFromOurBot: Boolean(
-            botInfo?.id &&
-            previousSender?.is_bot &&
-            previousSender.id === botInfo.id,
-          ),
+          history: rawHistory,
           botInfo,
         })
         if (!shouldRespond) {

@@ -2,10 +2,7 @@ import { spyOn } from 'bun:test'
 
 import type { Message } from 'grammy/types'
 
-import {
-  buildMemoryBlock,
-  historyPreview,
-} from '../src/agent-worker/agent/context.js'
+import { buildMemoryBlock } from '../src/agent-worker/agent/context.js'
 import * as decisions from '../src/agent-worker/agent/decisions.js'
 import { REPLY_GATE_ROLE } from '../src/agent-worker/agent/models.js'
 import { shouldEngageWithMessage } from '../src/agent-worker/agent/reply-gate.js'
@@ -30,7 +27,99 @@ type Scenario = [
   replyTo?: string,
 ]
 
+const news = [
+  'B: Весь чемпионат перенесли на другой стадион',
+  'B: бедные болельщики',
+]
 const cases: Scenario[] = [
+  ['rhetorical', 'skip', 'как они вообще это пережили', news],
+  ['rhetoricalAsk', true, 'бот как они вообще это пережили', news],
+  [
+    'rhetoricalReply',
+    true,
+    'а как они это пережили?',
+    news,
+    'Bot: Фанаты остались без билетов.',
+  ],
+  [
+    'openQuestion',
+    'skip',
+    'кто знает, когда он выйдет?',
+    ['A: Анонсировали новый фильм'],
+  ],
+  ['generalTask', 'skip', 'кто-нибудь скиньте ссылку на билеты', news],
+  [
+    'humanAside',
+    false,
+    'как они вообще это пережили',
+    ['Bot: Фанаты остались без билетов.', ...news],
+  ],
+  [
+    'botFollowUp',
+    true,
+    'а сколько зрителей?',
+    ['B: Бот, где финал?', 'Bot: На новом стадионе.'],
+  ],
+  [
+    'switchTopic',
+    false,
+    'народ, кто сегодня в бар?',
+    ['B: Бот, где финал?', 'Bot: На новом стадионе.'],
+  ],
+  ['splitAfterName', true, 'объясни в двух словах', ['B: бот']],
+  [
+    'someoneElseSplit',
+    'skip',
+    'сделать это за нас',
+    ['A: давай попросим бота'],
+  ],
+  [
+    'completedThenAside',
+    false,
+    'вот кому это надо',
+    ['B: бот узнай дату релиза'],
+  ],
+  [
+    'sample',
+    true,
+    'Шла Саша по шоссе и сосала сушку',
+    [
+      'B: бот, попробуем дикцию?',
+      'Bot: Пришли скороговорку, я прочту.',
+      'A: интересно, как получится',
+    ],
+  ],
+  [
+    'afterOffer',
+    false,
+    'блин и где они берут такие цены?',
+    [
+      'B: бот прочти фразу',
+      'Bot: Пришли фразу на проверку',
+      'A: синтез речи стоит денег',
+    ],
+  ],
+  ['taskForPerson', 'skip', 'ну переведи тогда сам', ['B: @alex тут ты?']],
+  [
+    'newMessageToPerson',
+    'skip',
+    'почему ты не отвечаешь?',
+    ['A: вернусь к обеду'],
+  ],
+  ['selfAside', 'skip', 'как они это пережили?', news, 'B: бедные болельщики'],
+  ['mentionInReport', false, 'вчера бот сказал, что завтра дождь'],
+  ['askAgain', true, 'бот а почему ты не отвечаешь?'],
+  ['addressAfterHandle', true, '@andrew88, а я проверю. Бот, когда финал?'],
+  [
+    'shortJoke',
+    true,
+    'им заплатили? хахах',
+    [],
+    'Bot: Судьи решили переиграть матч.',
+  ],
+  ['dismissal', false, 'ясно, спасибо', [], 'Bot: Матч завтра.'],
+  ['quotedQuestion', false, 'он так и написал «бот, когда финал?»'],
+  ['selfReport', false, 'смотри что бот ответил', [], 'A: И как прошло?'],
   [
     'direct',
     true,
@@ -39,7 +128,7 @@ const cases: Scenario[] = [
   ],
   [
     'otherHandle',
-    false,
+    'skip',
     '@andrew88 ты когда придёшь?',
     ['A: Кто будет на встрече?', 'B: Я к восьми'],
   ],
@@ -116,13 +205,13 @@ const cases: Scenario[] = [
   ],
   [
     'notSplit',
-    false,
+    'skip',
     'нарисовать нам открытку в стиле аниме',
     ['A: А что попросить у Лены?', 'B: так попроси Лену'],
   ],
   [
     'reminder',
-    false,
+    'skip',
     'я кстати всё ещё жду твой разбор матча',
     ['A: я смотрел игру с трибуны', 'B: как тебе?'],
   ],
@@ -199,23 +288,80 @@ const cases: Scenario[] = [
   ],
   ['thirdPerson', false, 'бот опять отвечает кому попало'],
   ['guess', false, 'или в 2019', ['B: бот, когда был финал?', 'Bot: В 2018.']],
-  ['noAsk', false, 'бот'],
+  ['guessBefore', false, 'а может в 2020', ['B: бот, когда был финал?']],
+  [
+    'guessAfter',
+    false,
+    'может осенью',
+    ['B: бот, когда он приедет?', 'Bot: Точная дата неизвестна.'],
+  ],
+  [
+    'actualCorrection',
+    true,
+    'нет, я про Лигу чемпионов',
+    ['B: бот, когда был финал?', 'Bot: Финал Кубка прошёл в мае.'],
+  ],
+  [
+    'followupThanks',
+    false,
+    'спасибо, всё понятно',
+    ['B: бот, что за матч?', 'Bot: Это финал.'],
+  ],
+  [
+    'sampleChatter',
+    false,
+    'мне голос вообще не зашел',
+    ['B: бот, прочитай', 'Bot: Дай текст', 'A: послушаем'],
+  ],
+  [
+    'sampleRepeat',
+    true,
+    'Карл у Клары украл кораллы',
+    [
+      'B: бот, скажи скороговорку',
+      'Bot: Присылай ещё, прочитаю',
+      'A: вот это голос',
+    ],
+  ],
+  [
+    'splitPhrase',
+    true,
+    'объяснить шутку про программистов',
+    ['B: давай попросим бота'],
+  ],
+  [
+    'splitReport',
+    false,
+    'как они всё это пережили?',
+    ['B: вчера бот перестал работать'],
+  ],
+  ['mentionNotice', false, 'Бот в этом чате очень полезный'],
+  ['sendToOther', false, 'спроси у него, он бот', [], 'A: Кто это знает?'],
+  ['ownNameAtEnd', true, 'а теперь короче, ботик'],
+  [
+    'privateJoke',
+    true,
+    'они серьезно? ахаха',
+    [],
+    'Bot: Теперь вход только по пропускам.',
+  ],
+  ['noAsk', 'skip', 'бот'],
   ['end', true, 'сколько стоил билет на финал бот?'],
-  ['otherBot', false, 'а когда начало?', [], 'OtherBot: Билеты уже в продаже'],
-  ['plainStatement', false, 'Придумала тебе развлечение'],
-  ['wish', false, 'хочу ландшафтный дизайн нагенерить'],
+  ['otherBot', 'skip', 'а когда начало?', [], 'OtherBot: Билеты уже в продаже'],
+  ['plainStatement', 'skip', 'Придумала тебе развлечение'],
+  ['wish', 'skip', 'хочу ландшафтный дизайн нагенерить'],
   ['correction', true, 'бот, ты перепутал, это был 2015 год'],
   ['thanks', false, 'спасибо, красиво получилось', [], 'Bot: Готово!'],
   ['mixed', true, 'бот, напиши поздравление для @andrew88'],
   [
     'generalAI',
-    false,
+    'skip',
     'ну и когда там у них следующая модель выходит',
     ['A: опять реклама нейросетей', 'B: наверное к релизу'],
   ],
   [
     'noTest',
-    false,
+    'skip',
     'зАмок или замОк',
     ['B: Какие примеры омографов в школьном учебнике?', 'A: не помню'],
   ],
@@ -269,7 +415,7 @@ const cases: Scenario[] = [
   ],
   [
     'gamerSlang',
-    false,
+    'skip',
     'бот',
     ['A: Почему эта игра такая лёгкая?', 'B: там в команде один'],
   ],
@@ -300,13 +446,14 @@ function makeMessage(line: string, i: number): Message {
 // Observe the actual scores so a provider failure cannot pass an IGNORE case.
 const calls = spyOn(decisions, 'requestDecisions')
 let failed = 0
-const selected = cases.filter(
-  ([name]) => !process.argv[2] || name === process.argv[2],
-)
-if (!selected.length) throw new Error('Unknown scenario: ' + process.argv[2])
+const names = new Set(process.argv.slice(2))
+const selected = cases.filter(([name]) => !names.size || names.has(name))
+if (names.size && selected.length !== names.size)
+  throw new Error('Unknown or duplicate scenario')
 for (const [name, expected, text, lines = [], reply] of selected) {
   const prev = lines.map(makeMessage)
   const message = makeMessage('B: ' + text, 20)
+  message.date = (prev.at(-1)?.date ?? message.date) + 10
   if (reply)
     message.reply_to_message = {
       ...makeMessage(reply, 1),
@@ -318,8 +465,7 @@ for (const [name, expected, text, lines = [], reply] of selected) {
     textContent: text,
     hasMedia: false,
     botInfo,
-    previousMessageFromOurBot: prev.at(-1)?.from?.id === botInfo.id,
-    recentHistory: historyPreview(prev, 10),
+    history: prev,
     memoryBlock: buildMemoryBlock('', ''),
   })
   if (expected === 'skip') {
