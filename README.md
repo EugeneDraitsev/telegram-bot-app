@@ -50,12 +50,15 @@ clarifications go to the matching pending reply in Redis.
   </picture>
 </a>
 
-DynamoDB controls AI access. In groups, the bot considers direct addresses
-and replies to its own messages. Without either, the sender must be continuing
-an exchange with the bot or completing their own request across consecutive
-messages. The gate looks back up to five minutes and ten messages in the same
-topic for these connections. A direct reply to the bot has no such time limit.
-Anyone can still clarify a pending request.
+DynamoDB controls AI access. In groups, the bot considers replies to its own
+messages and direct addresses. Decisions checks possible nicknames declared
+in memory, such as “Бота зовут Луна” or “The bot is called Clock”.
+
+For other messages, the sender must be continuing an exchange with the bot
+or completing their own request across consecutive messages. The gate looks
+back up to five minutes and ten messages in the same topic for these connections.
+Direct replies to the bot have no such time limit. Anyone can still clarify a
+pending request.
 
 The reply gate checks intent and cyber abuse together in one Decisions request
 using memory and up to 10 earlier messages.

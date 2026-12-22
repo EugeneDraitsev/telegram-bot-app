@@ -41,6 +41,8 @@ const TURN_RULES = {
     'This is a Telegram reply to our bot. The sender is probably addressing us, even if other people spoke in between. ENGAGE for a question, task, correction or answer to our clarification. A short or joking follow-up counts. No name or mention is needed. IGNORE reactions alone (thanks, laughter, insults) and messages addressing someone else.',
   address:
     'Is the sender calling on us in their OWN words? ENGAGE only for a question, task, greeting or correction addressed directly to the bot by name, username, "бот", "ботик" or "bot". The address can be anywhere without commas, even when replying to a person, quoting oneself or also speaking to someone else. "Бот расскажи про них", "бот ты ошибся", "сколько их было бот?" -> ENGAGE. IGNORE reports of what someone said, third-person references ("пусть бот объяснит", "бот всем отвечает"), calling someone a bot ("он бот"), links, signatures and quotes. Advice to ask someone else is never a direct address.',
+  alias:
+    'Read memory to find our chat name. The bot may have a different name here than its Telegram username. A question, task or greeting addressed to that name in currentRequest means ENGAGE, even in a reply to a person. Example: if the bot is called Echo, "Echo, what time is it?" and "переведи это, Эхо" mean ENGAGE. IGNORE other people, third-person references, quotes or an unconfirmed nickname.',
   followup:
     'The preceding message is our answer. ENGAGE for a genuine follow-up question on that answer, a clear correction or requested clarification. IGNORE guesses and speculative alternatives ("наверное весной", "или в мае"), thanks and reactions, a change of topic, or advice between people even right after a bot reply. Treat an isolated alternative beginning with "или" as a guess. If unsure, IGNORE.',
   sample:
@@ -114,6 +116,34 @@ function standaloneSender(message: Message) {
   return message.from?.id
 }
 
+// Only the start of a declared name is a candidate. Matching arbitrary words
+// in the rest of a memory note would reopen ordinary group conversations.
+const NAME_IN_RUSSIAN =
+  /(?:^| )(?:(?:бота|тебя) (?:зовут|называют)|(?:имя|ник|прозвище) бота|тво[её] имя) (\S+)/u
+const NAME_IN_ENGLISH =
+  /(?:^| )(?:bot (?:is called|is named|goes by)|(?:bot(?: s)?|your) (?:name|nickname|alias)(?: is)?) (\S+)/u
+
+function possibleNickname(text: string, memory?: string) {
+  if (!text || !memory) return false
+  const words = new Set(normalize(text).split(' '))
+  return memory.split('\n').some((line) => {
+    const note = normalize(line)
+    const name =
+      note.match(NAME_IN_RUSSIAN)?.[1] ??
+      note.match(NAME_IN_ENGLISH)?.[1] ??
+      (/^[\s*#-]*(?:бот|bot)[\s*]*[:=—–-]/iu.test(line)
+        ? note.split(' ')[1]
+        : undefined)
+    return !!name && words.has(name)
+  })
+}
+
+type Invitation = {
+  kind: keyof typeof TURN_RULES
+  name?: string
+  messageId?: number
+}
+
 // Infer a conversation from Telegram identities, never from display names
 // or a "Bot:" line embedded in someone's message.
 function invitationFor(
@@ -121,9 +151,8 @@ function invitationFor(
   text: string,
   history: Message[],
   bot?: BotIdentity,
-):
-  | { kind: keyof typeof TURN_RULES; name?: string; messageId?: number }
-  | undefined {
+  memory?: string,
+): Invitation | undefined {
   if (isReplyToOurBot(message, bot?.id)) return { kind: 'reply' }
   if (message.chat.type === 'private') return { kind: 'private' }
   if (message.forward_origin) return
@@ -132,9 +161,10 @@ function invitationFor(
     return normalize(text) === normalize(name)
       ? undefined
       : { kind: 'address', name }
+  if (!isGroup(message)) return
+  if (possibleNickname(text, memory)) return { kind: 'alias' }
   const sender = standaloneSender(message)
-  if (!sender || !isGroup(message)) return
-
+  if (!sender) return
   const recent = history.filter(
     (m) =>
       m.date <= message.date && message.date - m.date <= CONVERSATION_SECONDS,
@@ -196,7 +226,7 @@ export async function shouldEngageWithMessage(params: {
     .slice(-GATE_HISTORY_LIMIT)
   const invitation = editing
     ? undefined
-    : invitationFor(message, textContent, history, botInfo)
+    : invitationFor(message, textContent, history, botInfo, memoryBlock)
   // An earlier fragment already being answered can only be clarified.
   const canStartReply =
     !!invitation &&

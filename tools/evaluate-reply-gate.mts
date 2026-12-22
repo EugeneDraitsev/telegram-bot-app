@@ -25,6 +25,7 @@ type Scenario = [
   text: string,
   history?: string[],
   replyTo?: string,
+  memory?: string,
 ]
 
 const news = [
@@ -32,7 +33,54 @@ const news = [
   'B: бедные болельщики',
 ]
 const cases: Scenario[] = [
-  ['rhetorical', 'skip', 'как они вообще это пережили', news],
+  [
+    'alias',
+    true,
+    'Clock, what time is it?',
+    [],
+    undefined,
+    'The bot is called Clock.',
+  ],
+  [
+    'aliasEnd',
+    true,
+    'давай переведи это, Луна',
+    [],
+    'A: Good morning!',
+    'Бота зовут Луна.',
+  ],
+  [
+    'aliasParticipant',
+    'skip',
+    'Маша, ты завтра придёшь?',
+    [],
+    undefined,
+    'Бота зовут Луна. Маша часто спрашивает о погоде.',
+  ],
+  [
+    'aliasReport',
+    false,
+    'где Луна взяла эти данные?',
+    [],
+    undefined,
+    'Имя бота — Луна.',
+  ],
+  [
+    'aliasUnrelated',
+    'skip',
+    'Маша, ты завтра придёшь?',
+    [],
+    undefined,
+    'Маша занимается спортом.\nБота зовут Луна.',
+  ],
+  [
+    'rhetorical',
+    'skip',
+    'как они вообще это пережили',
+    news,
+    undefined,
+    'Бот — «Луна». В этом чате обсуждали, как они пережили финал.',
+  ],
   ['rhetoricalAsk', true, 'бот как они вообще это пережили', news],
   [
     'rhetoricalReply',
@@ -450,7 +498,7 @@ const names = new Set(process.argv.slice(2))
 const selected = cases.filter(([name]) => !names.size || names.has(name))
 if (names.size && selected.length !== names.size)
   throw new Error('Unknown or duplicate scenario')
-for (const [name, expected, text, lines = [], reply] of selected) {
+for (const [name, expected, text, lines = [], reply, memory] of selected) {
   const prev = lines.map(makeMessage)
   const message = makeMessage('B: ' + text, 20)
   message.date = (prev.at(-1)?.date ?? message.date) + 10
@@ -466,7 +514,7 @@ for (const [name, expected, text, lines = [], reply] of selected) {
     hasMedia: false,
     botInfo,
     history: prev,
-    memoryBlock: buildMemoryBlock('', ''),
+    memoryBlock: buildMemoryBlock(memory ?? '', ''),
   })
   if (expected === 'skip') {
     if (actual || calls.mock.calls.length)

@@ -275,6 +275,57 @@ describe('shouldEngageWithMessage', () => {
     await expect(classifyMessage(next, undefined, [part])).resolves.toBe(true)
   })
 
+  test.each([
+    ['The bot is called Clock', 'Clock, what time is it?'],
+    ['- **Имя бота** — Луна', 'сколько ещё, ЛУНА?'],
+    ['Тебя зовут «Тихий голос»', 'тихий голос прочитай это'],
+    ['- Бот — «Кедр». Все тут говорят о спорте.', 'кедр, что по погоде?'],
+  ])(
+    'checks a nickname from memory (%s) with both predicates',
+    async (memoryBlock, text) => {
+      const ask = () =>
+        shouldEngageWithMessage({
+          message: { ...message, text },
+          textContent: text,
+          hasMedia: false,
+          botInfo: OUR_BOT,
+          memoryBlock,
+        })
+      send.mockResolvedValueOnce(response(0, 0.96))
+      await expect(ask()).resolves.toBe(true)
+      expect(request().input.memory).toBe(memoryBlock)
+      expect(request().input.botAddress).toBeUndefined()
+      expect(request().rules).toContain('nickname')
+      send.mockResolvedValueOnce(response(0, 0.1))
+      await expect(ask()).resolves.toBe(false)
+      send.mockResolvedValueOnce(response(0.9, 1))
+      await expect(ask()).resolves.toBe(false)
+    },
+  )
+
+  test('ordinary names, partial matches and forwards cannot trigger a nickname check', async () => {
+    for (const [text, forward] of [
+      ['Маша, ты тут?', false],
+      ['Clockwork, hello!', false],
+      ['Clock, hello!', true],
+    ] as const) {
+      await expect(
+        shouldEngageWithMessage({
+          message: {
+            ...message,
+            text,
+            forward_origin: forward ? { type: 'user' } : undefined,
+          } as Message,
+          textContent: text,
+          hasMedia: false,
+          botInfo: OUR_BOT,
+          memoryBlock: 'The bot is called Clock\nМаша любит шахматы',
+        }),
+      ).resolves.toBe(false)
+    }
+    expect(send).not.toHaveBeenCalled()
+  })
+
   test('asks both predicates once with a shared input and records one call', async () => {
     const history = [
       {
