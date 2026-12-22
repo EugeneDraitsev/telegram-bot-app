@@ -552,6 +552,78 @@ describe('shouldEngageWithMessage', () => {
     })
   })
 
+  test.each(['group', 'supergroup'] as const)(
+    'requires a direct ask when replying to another person in a %s on both providers',
+    async (type) => {
+      const text = 'попроси у него перевод'
+      const target = {
+        from: { id: 8, is_bot: false },
+        text: 'Бот, переведи это',
+      }
+      const recentHistory = 'Bot: Какой документ?'
+      send
+        .mockRejectedValueOnce(new TypeError('network failure'))
+        .mockResolvedValueOnce(geminiResponse(0, 0.02))
+      const engage = await shouldEngageWithMessage({
+        message: {
+          ...message,
+          message_id: 50,
+          chat: { id: 777, type },
+          text,
+          reply_to_message: target,
+        } as Message,
+        textContent: text,
+        hasMedia: false,
+        botInfo: OUR_BOT,
+        previousMessageFromOurBot: true,
+        recentHistory,
+      })
+      expect(engage).toBe(false)
+      const primary = request()
+      expect(primary.input).toMatchObject({
+        currentRequest: text,
+        repliedToMessage: target.text,
+        recentHistory,
+        previousMessageFromOurBot: true,
+      })
+      expect(primary.rules).toContain('reply to another person')
+      expect(request(1).input).toEqual(primary.input)
+      expect(request(1).body.questions.should_reply.instructions).toBe(
+        primary.rules,
+      )
+      expect(common.logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ messageId: 50, decision: 'ignore' }),
+        'reply_gate.done',
+      )
+    },
+  )
+
+  test.each([
+    ['group', { id: 42, is_bot: false }],
+    ['supergroup', botReply.from],
+    ['group', { id: 9, is_bot: true }],
+    ['private', { id: 8, is_bot: false }],
+  ] as const)(
+    'uses the normal rules in %s for target %j',
+    async (type, from) => {
+      const text = 'бот, сравни их'
+      send.mockResolvedValueOnce(response(0, 0.9))
+      await classify(text)
+      await shouldEngageWithMessage({
+        message: {
+          ...message,
+          chat: { id: 777, type },
+          text,
+          reply_to_message: { from },
+        } as Message,
+        textContent: text,
+        hasMedia: false,
+        botInfo: OUR_BOT,
+      })
+      expect(request(1).rules).toBe(request().rules)
+    },
+  )
+
   test('leaves quoted handles, direct mentions and short reactions to the classifier', async () => {
     const quoted = 'нашёл подпись «@testbot»'
     const direct = '@testbot, это правда?'
