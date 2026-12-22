@@ -3,6 +3,7 @@ import type { Message } from 'grammy/types'
 export interface BotIdentity {
   id?: number
   username?: string
+  first_name?: string
 }
 
 export function isReplyToOurBot(message: Message, botId?: number): boolean {
