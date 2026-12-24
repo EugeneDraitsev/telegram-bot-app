@@ -6,7 +6,7 @@ import { buildMemoryBlock } from '../src/agent-worker/agent/context.js'
 import * as decisions from '../src/agent-worker/agent/decisions.js'
 import { REPLY_GATE_ROLE } from '../src/agent-worker/agent/models.js'
 import { shouldEngageWithMessage } from '../src/agent-worker/agent/reply-gate.js'
-import { logger } from '@tg-bot/common'
+import { collectMediaFileRefs, logger } from '@tg-bot/common'
 
 if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required')
 // Use the real gate with synthetic messages and no live Redis reads or writes.
@@ -32,7 +32,73 @@ const news = [
   'B: Весь чемпионат перенесли на другой стадион',
   'B: бедные болельщики',
 ]
+const gif = 'Bot: [gif] Чемпионы 🔥'
+const afterGif = [
+  'A: бот можешь сделать такую гифку с другой командой?',
+  'B: у меня только эта',
+  'A: она',
+  gif,
+  'A: ахаха',
+  'A: ну он старался',
+]
+const sharedGif = [
+  'Bot: Первый матч был в мае. Следующий запланирован на осень.',
+  'A: а где тот самый гол?',
+  'B: [gif]',
+  'B: бот а сделай похожую гифку',
+  'A: там был другой ракурс',
+  'B: [gif]',
+]
 const cases: Scenario[] = [
+  ['gifAside', false, 'у меня тока такая', sharedGif],
+  ['gifComment', false, 'аги', afterGif, gif],
+  ['gifPraise', false, 'малаца', [], gif],
+  ['gifSlang', false, 'это уже прям AGI', afterGif, gif],
+  ['gifMock', false, 'ну ты и художник конечно', [], 'Bot: [gif]'],
+  ['gifBad', false, 'полная хрень', afterGif, gif],
+  ['gifObservation', false, 'какая же у него голова огромная', afterGif, gif],
+  ['gifAgree', false, 'ага', [], gif],
+  ['gifAsk', true, 'а как ты это сделал?', afterGif, gif],
+  ['gifEdit', true, 'без надписи', afterGif, gif],
+  ['gifAgain', true, 'ещё', [], 'Bot: [gif]'],
+  ['gifFormat', true, 'а можно в mp4', [], gif],
+  [
+    'gifPraiseEdit',
+    true,
+    'молодец, теперь сделай в два раза медленнее',
+    afterGif,
+    gif,
+  ],
+  ['gifFix', true, 'ты перепутал команды, нужна другая', [], gif],
+  ['gifClarify', true, 'синий', [], 'Bot: [gif] Какой цвет фона сделать?'],
+  ['gifWhy', true, 'почему?', afterGif, gif],
+  ['gifConfirm', true, 'ага', [], 'Bot: [gif] Сделать ещё один вариант?'],
+  ['gifTag', false, '@andrew88 ты видел?', afterGif, gif],
+  ['photoSlang', false, 'аги', [], 'Bot: [photo]'],
+  ['photoPraise', false, 'вот это мощь', [], 'Bot: [photo] Постер готов'],
+  ['photoEdit', true, 'сделай фон посветлее', [], 'Bot: [photo]'],
+  ['voiceReaction', false, 'ахаха гений', [], 'Bot: [voice]'],
+  ['voiceEdit', true, 'медленнее', [], 'Bot: [voice]'],
+  [
+    'directChallenge',
+    true,
+    'а ты своё мнение вообще имеешь, придурок?',
+    [],
+    'Bot: Я согласен с обоими.',
+  ],
+  ['plainPraise', false, 'малаца', [], 'Bot: Вот и готово.'],
+  [
+    'noSample',
+    false,
+    'у меня только эта',
+    ['Bot: Матч перенесли.', 'A: а есть запись?', 'B: [gif]'],
+  ],
+  [
+    'sampleComment',
+    false,
+    'вот это голос',
+    ['Bot: Пришли фразу на проверку', 'A: послушаем'],
+  ],
   [
     'alias',
     true,
@@ -471,6 +537,21 @@ const cases: Scenario[] = [
   ['middle', true, 'слушай бот кто сейчас чемпион'],
 ]
 
+function content(text: string) {
+  const file = { file_id: 'sample', file_unique_id: 'sample' }
+  const picture = { ...file, width: 320, height: 240 }
+  if (text.startsWith('[photo]'))
+    return { photo: [picture], caption: text.slice(7).trim() || undefined }
+  if (text.startsWith('[voice]')) return { voice: { ...file, duration: 2 } }
+  if (text.startsWith('[gif]'))
+    return {
+      caption: text.slice(5).trim() || undefined,
+      animation: { ...picture, duration: 2, mime_type: 'video/mp4' },
+      document: { ...file, mime_type: 'video/mp4' },
+    }
+  return { text }
+}
+
 function makeMessage(line: string, i: number): Message {
   const separator = line.indexOf(': ')
   const name = line.slice(0, separator)
@@ -479,7 +560,7 @@ function makeMessage(line: string, i: number): Message {
     chat: { id: -123456, type: 'supergroup', title: 'Test' },
     message_id: 10 + i,
     date: 1780000000 + 30 * i,
-    text,
+    ...content(text),
     from:
       name === 'Bot'
         ? botInfo
@@ -504,14 +585,14 @@ for (const [name, expected, text, lines = [], reply, memory] of selected) {
   message.date = (prev.at(-1)?.date ?? message.date) + 10
   if (reply)
     message.reply_to_message = {
-      ...makeMessage(reply, 1),
+      ...makeMessage(reply, lines.indexOf(reply)),
       reply_to_message: undefined,
     }
   calls.mockClear()
   const actual = await shouldEngageWithMessage({
     message,
     textContent: text,
-    hasMedia: false,
+    hasMedia: collectMediaFileRefs(message).length > 0,
     botInfo,
     history: prev,
     memoryBlock: buildMemoryBlock(memory ?? '', ''),
