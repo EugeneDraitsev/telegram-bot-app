@@ -52,7 +52,7 @@ function normalizeRawHistoryLimit(limit?: number): number | undefined {
   return Math.max(Math.trunc(limit ?? 1), 1)
 }
 
-function getMediaLabels(message: Message): {
+export function getMediaLabels(message: Message): {
   labels: string[]
   hasNonImageMedia: boolean
 } {

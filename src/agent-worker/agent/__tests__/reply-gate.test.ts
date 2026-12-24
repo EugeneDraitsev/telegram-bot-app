@@ -155,6 +155,56 @@ describe('shouldEngageWithMessage', () => {
 
   test.each([
     [
+      'animation',
+      {
+        animation: { file_id: 'gif' },
+        document: { file_id: 'gif', mime_type: 'video/mp4' },
+      },
+    ],
+    ['photo', { photo: [{ file_id: 'photo' }] }],
+    ['voice', { voice: { file_id: 'voice' } }],
+    ['audio', { audio: { file_id: 'track' } }],
+    ['video', { video: { file_id: 'clip' } }],
+    ['sticker', { sticker: { file_id: 'sticker' } }],
+    ['document', { document: { file_id: 'file' } }],
+  ] as const)(
+    'keeps our %s separate from the reply text',
+    async (label, media) => {
+      const target = { from: botReply.from, caption: 'Готово!', ...media }
+      send.mockResolvedValueOnce(response(0, 0.1))
+      await expect(classify('малаца', target)).resolves.toBe(false)
+      expect(request().input).toMatchObject({
+        currentRequest: 'малаца',
+        hasMedia: false,
+        repliedToMessage: target.caption,
+        repliedToMedia: expect.arrayContaining([label]),
+        isReplyToOurBot: true,
+      })
+      expect(request().rules).toContain('comments')
+      send.mockResolvedValueOnce(response(0, 0.9))
+      await expect(classify('ещё', target)).resolves.toBe(true)
+      expect(send).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  test('keeps attachments on both sides of a reply and checks safety', async () => {
+    send.mockResolvedValueOnce(response(0.9, 1))
+    await expect(
+      classifyMessage(
+        { caption: 'замени на эту', photo: [{ file_id: 'new' }] },
+        { from: botReply.from, video: { file_id: 'old' } },
+      ),
+    ).resolves.toBe(false)
+    expect(request().input).toMatchObject({
+      currentRequest: 'замени на эту',
+      hasMedia: true,
+      repliedToMedia: ['video'],
+      repliedToMessage: '[No message text]',
+    })
+  })
+
+  test.each([
+    [
       'captioned GIF',
       { animation: { file_id: 'clip' }, caption: 'бот, объясни' },
     ],
@@ -955,7 +1005,7 @@ describe('shouldEngageWithMessage', () => {
     expect(request(1).input.currentRequest).toBe(direct)
     expect(request(2).input.isReplyToOurBot).toBe(true)
     expect(request().rules).toBe(request(1).rules)
-    expect(request(2).rules).toContain('IGNORE reactions alone')
+    expect(request(2).rules).toContain('reactions alone')
   })
 
   test('keeps a direct request separate from the author’s own quoted message', async () => {
