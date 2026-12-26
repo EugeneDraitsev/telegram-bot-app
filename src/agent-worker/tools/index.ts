@@ -20,6 +20,7 @@ import { generateGifTool } from './generate-gif.tool'
 import { generateImageTool } from './generate-image.tool'
 import { generateVoiceTool } from './generate-voice.tool'
 import { getHistoryTool } from './get-history.tool'
+import { identifyMusicTool } from './identify-music.tool'
 import { loadChatMediaTool } from './load-chat-media.tool'
 import { generateMusicTool } from './lyria-music.tool'
 import { magic8BallTool } from './magic8ball.tool'
@@ -78,6 +79,7 @@ const baseAgentTools: AgentTool[] = [
   weatherTool,
   getHistoryTool,
   loadChatMediaTool,
+  identifyMusicTool,
   getMemoryTool,
   updateMemoryTool,
   createDynamicToolTool,
