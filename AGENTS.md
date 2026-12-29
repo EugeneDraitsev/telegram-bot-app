@@ -117,6 +117,11 @@
   Inspect video frames and audio with the recording service. Delete temporary
   uploads in cleanup and keep the one-hour expiry as a fallback. Voice notes
   have a separate transcription fallback.
+- The recording model hears music but cannot name a track. `identify_music`
+  sends only an audio fingerprint to an unofficial Shazam endpoint, and only
+  when the user asks. Shazam names some track for almost any music, so accept a
+  match only without drift or when two speeds agree on the original. A Lambda
+  address gets five requests before HTTP 429. Do not add retries.
 - For generation, omitted `mediaIds` select request media, `[]` means text only
   and explicit IDs select exact inputs. Claim the shared generation slot before
   paid work. Allow one generated result per request. Keep provider limits and

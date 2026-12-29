@@ -33,11 +33,15 @@ export function getFfmpegPath(): string {
 }
 
 /** Supports file conversion and bounded, in-memory audio conversion. */
-export function runFfmpeg(args: string[], input?: Buffer): Promise<Buffer> {
+export function runFfmpeg(
+  args: string[],
+  input?: Buffer,
+  timeout = FFMPEG_TIMEOUT_MS,
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const binary = getFfmpegPath()
     const child = spawn(binary, args, {
-      timeout: FFMPEG_TIMEOUT_MS,
+      timeout,
       stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     })
     const output: Buffer[] = []
