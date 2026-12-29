@@ -4,7 +4,12 @@ import { requestDecisions } from './decisions'
 import { generateModelWithRetry } from './model-call'
 import { COMMAND_SAFETY_ROLE } from './models'
 import { extractErrorInfo } from './utils'
-import { getMessageContextText, getMessageText, logger } from '@tg-bot/common'
+import {
+  getMessageContextText,
+  getMessageText,
+  getQuoteText,
+  logger,
+} from '@tg-bot/common'
 
 export interface CommandSafetyDecision {
   allowed: boolean
@@ -18,8 +23,11 @@ export function buildCommandSafetyInput(
   recordingNotes?: string[],
 ): string {
   const replyContext = getMessageContextText(message.reply_to_message)
+  const selectedQuote = getQuoteText(message)
   return JSON.stringify({
-    currentRequest: getMessageText(message).trim() || replyContext,
+    currentRequest:
+      getMessageText(message).trim() || selectedQuote || replyContext,
+    selectedQuote,
     repliedToMessage: replyContext,
     recentHistory: recentHistory || undefined,
     recordingNotes,

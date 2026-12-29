@@ -10,6 +10,7 @@ import {
   getMessageContextText,
   getMessageMediaRefs,
   getMessageText,
+  getQuoteText,
   isReplyToAnotherBot,
   isReplyToOurBot,
   logger,
@@ -309,6 +310,7 @@ export async function shouldEngageWithMessage(params: {
       forwarded: Boolean(message.forward_origin),
       memory: memoryBlock,
       recentHistory: historyPreview(history, GATE_HISTORY_LIMIT) || undefined,
+      selectedQuote: getQuoteText(message),
       repliedToMessage: message.reply_to_message
         ? getMessageContextText(message.reply_to_message) || '[No message text]'
         : undefined,

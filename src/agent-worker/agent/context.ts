@@ -7,6 +7,7 @@ import {
   getChatMemory,
   getGlobalMemory,
   getMessageContextText,
+  getQuoteText,
   getRecentRawHistory,
   logger,
   type MediaBuffer,
@@ -140,12 +141,11 @@ export function buildContextBlock(
     )
     if (replyTarget.forward_origin)
       lines.push('- The reply target is a forward.')
-    if (message.quote?.text) {
-      lines.push(
-        `- Quoted fragment from reply target: ${JSON.stringify(message.quote.text)}`,
-      )
-    }
   }
+
+  const quote = getQuoteText(message)
+  if (quote)
+    lines.push(`- Quoted fragment from reply target: ${JSON.stringify(quote)}`)
 
   if (options.recentHistory) {
     lines.push(`- Recent chat history:\n${options.recentHistory}`)

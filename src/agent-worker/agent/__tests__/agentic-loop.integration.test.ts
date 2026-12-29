@@ -189,6 +189,53 @@ describe('runAgenticLoop · context and delivery', () => {
     },
   )
 
+  test('keeps a rich Telegram selection separate from the cast list and the follow-up', async () => {
+    const selection = 'Ирина — капитан.'
+    const question = 'а почему не пилот?'
+    const message = {
+      ...createMessage(question),
+      quote: {
+        text: '',
+        rich_texts: [[{ type: 'bold', text: selection }]],
+        position: 0,
+        is_manual: true,
+      },
+      reply_to_message: {
+        message_id: 9,
+        from: { id: 1234, is_bot: true, first_name: 'Bot' },
+        rich_message: {
+          blocks: [
+            { type: 'paragraph', text: [{ type: 'bold', text: selection }] },
+            { type: 'paragraph', text: 'Михаил — штурман.' },
+          ],
+        },
+      },
+    } as Message
+    spyOn(replyGate, 'shouldEngageWithMessage').mockRestore()
+    const decide = spyOn(decisions, 'requestDecisions').mockResolvedValue({
+      model: REPLY_GATE_ROLE.primary.label,
+      cyberSafe: true,
+      cyberRisk: 0,
+      replyProbability: 1,
+      appendProbabilities: [],
+    })
+    const model = mockModel('answer')
+
+    await runAgenticLoop(message, createApi(), undefined, { id: 1234 })
+
+    expect(JSON.parse(decide.mock.calls[0][0].input)).toMatchObject({
+      currentRequest: question,
+      selectedQuote: selection,
+      repliedToMessage: expect.stringContaining('Михаил'),
+    })
+    const { system, messages } = model.mock.calls[0][0]
+    expect(system).toContain('Михаил')
+    expect(messages?.[0].content).toEqual([
+      { type: 'text', text: `SELECTED_QUOTE: "${selection}"` },
+      { type: 'text', text: `CURRENT_USER_REQUEST:\n${question}` },
+    ])
+  })
+
   test('reuses one history read for the gate and the longer answer context', async () => {
     const message = { ...createMessage(), message_id: 20 }
     const history = Array.from({ length: 12 }, (_, id) => ({

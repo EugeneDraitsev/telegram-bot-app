@@ -27,6 +27,16 @@ function flattenRichText(value: unknown): string {
   return flattenRichText(node.text)
 }
 
+/** Telegram can leave quote.text empty for a selection spanning rich blocks. */
+export function getQuoteText(message?: Message): string | undefined {
+  const quote = message?.quote
+  return (
+    quote?.text ||
+    quote?.rich_texts?.map(flattenRichText).join('\n').trim() ||
+    undefined
+  )
+}
+
 /** Block tree: paragraphs, headings, lists, quotes, tables and media captions. */
 function flattenRichBlocks(value: unknown): string {
   if (Array.isArray(value)) {
