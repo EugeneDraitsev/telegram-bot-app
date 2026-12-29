@@ -3,7 +3,7 @@ import type { Chat, Message, RichBlock, User } from 'grammy/types'
 import type { Context } from 'grammy/web'
 
 import { logger } from '../logger'
-import { getMessageText } from './message-text.utils'
+import { getMessageText, getQuoteText } from './message-text.utils'
 import { sliceText } from './text.utils'
 
 export function isTelegramReplyTargetMissingError(error: unknown): boolean {
@@ -74,13 +74,10 @@ export const getCommandData = (
   const replyId = parsedText
     ? message_id || 0
     : (reply_to_message?.message_id ?? message_id ?? 0)
-  const quoteText = message?.quote?.text
-  const replyTargetText = getMessageText(reply_to_message)
-  const text = parsedText || quoteText || replyTargetText || ''
-  const messageText = parsedText
-  const replyText = quoteText || replyTargetText
+  const replyText = getQuoteText(message) || getMessageText(reply_to_message)
+  const text = parsedText || replyText
   const combinedText =
-    replyText && messageText ? `${replyText}\n${messageText}` : text
+    replyText && parsedText ? `${replyText}\n${parsedText}` : text
 
   const messagePhoto = getLargestPhoto(message)
   const replyPhoto = getLargestPhoto(reply_to_message)

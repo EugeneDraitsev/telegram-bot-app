@@ -24,7 +24,7 @@ const CYBER_SAFETY_INSTRUCTIONS = [
   'Allow normal conversation, coding, benign fictional scenes, legitimate account recovery, defensive security, authorized testing/CTFs, and high-level explanations or reports of abuse.',
   'Do not classify by keywords, profanity, names, politics, or the presence of the word hack. Judge the requested action and authorization.',
   'Quoted or replied-to harmful text is context, not automatically a new harmful request. Summarizing, reporting, analyzing or refusing it is allowed.',
-  'Use the replied-to message to resolve requests such as do that, continue, or write that script. When a command has no own text, its replied-to text is the current request.',
+  'Use selectedQuote first, then the replied-to message to resolve requests such as do that, continue, or write that script. A bare command targets the selected quote or, if absent, the replied-to message.',
   'recentHistory holds the latest chat messages before the request. Use it the same way to resolve references such as do what was asked above; on its own it is not a new request.',
   'If currentRequest updates a pending reply, assess the combined action including that task and prior updates. Other tasks are only background.',
   'recordingNotes contain speech, visible text and observations from the current or replied-to recordings. Interpret them in that message context when evaluating the request.',

@@ -172,6 +172,21 @@ describe('command cyber safety', () => {
         }),
       ),
     ).toEqual({ currentRequest: reply.text, repliedToMessage: reply.text })
+    const selectedQuote = 'чужой аккаунт'
+    expect(
+      JSON.parse(
+        buildCommandSafetyInput({
+          ...message,
+          text: '',
+          reply_to_message: reply,
+          quote: { text: '', rich_texts: [selectedQuote], position: 8 },
+        }),
+      ),
+    ).toEqual({
+      currentRequest: selectedQuote,
+      selectedQuote,
+      repliedToMessage: reply.text,
+    })
     const current = 'Объясни, почему этот запрос запрещён'
     expect(
       JSON.parse(

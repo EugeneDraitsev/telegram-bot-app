@@ -250,6 +250,28 @@ describe('getChatName', () => {
 })
 
 describe('getCommandData', () => {
+  it('uses the selected rich lines for bare commands and keeps inline runs together', () => {
+    const message = {
+      text: '/g',
+      quote: {
+        text: '',
+        rich_texts: [
+          [
+            'one ',
+            { type: 'bold', text: ['two', { type: 'italic', text: '!' }] },
+          ],
+          { type: 'mathematical_expression', expression: 'x^2' },
+        ],
+        position: 0,
+      },
+      reply_to_message: { message_id: 123, text: 'one two!\nx^2\nmore' },
+    } as Message
+    expect(getCommandData(message).text).toBe('one two!\nx^2')
+    expect(getCommandData({ ...message, text: '/g extra' }).combinedText).toBe(
+      'one two!\nx^2\nextra',
+    )
+  })
+
   it('return correct text and replyId', () => {
     expect(
       getCommandData({

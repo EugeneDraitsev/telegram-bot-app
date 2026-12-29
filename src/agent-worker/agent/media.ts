@@ -8,6 +8,7 @@ import {
   getMessageContextText,
   getMessageText,
   type getMultimodalMediaData,
+  getQuoteText,
   type MediaBuffer,
   type MediaMessageContext,
 } from '@tg-bot/common'
@@ -137,7 +138,8 @@ export function buildInitialInput(
   const hasReplyMedia = indexedMedia.some(
     ({ media }) => media.context?.relation === 'reply-target',
   )
-  if (message.reply_to_message && !hasReplyMedia) {
+  const quote = getQuoteText(message)
+  if (message.reply_to_message && !hasReplyMedia && !quote) {
     const replyText = getMessageContextText(message.reply_to_message)
     const replyId = message.reply_to_message.message_id
     const replyLabel =
@@ -159,6 +161,14 @@ export function buildInitialInput(
     parts.push({
       type: 'text',
       text: `${kind} download unavailable: type=${ref.mediaType} relation=${ref.context?.relation ?? 'unknown'} message_id=${ref.context?.messageId ?? 'unknown'}. Tell the user if this limits the answer. Do not guess its contents or substitute another file.`,
+    })
+  }
+
+  // The full reply target is in the context. Keep the selection beside the question.
+  if (quote) {
+    parts.push({
+      type: 'text',
+      text: `SELECTED_QUOTE: ${JSON.stringify(quote)}`,
     })
   }
 
