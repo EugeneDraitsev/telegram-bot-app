@@ -14,6 +14,8 @@ import {
   isReplyToAnotherBot,
   isReplyToOurBot,
   logger,
+  recordReplySkip,
+  type ReplySkipReason,
 } from '@tg-bot/common'
 
 const REPLY_THRESHOLD = 0.5
@@ -206,15 +208,17 @@ export async function shouldEngageWithMessage(params: {
   const messageId = message.message_id
 
   const editing = params.editUpdateId !== undefined
+  const skip = async (reason: ReplySkipReason) => {
+    logger.info({ chatId, messageId, reason }, 'reply_gate.skip')
+    if (!editing) await recordReplySkip(reason)
+    return false
+  }
   const text = textContent.trim()
   const reason =
     !text && !hasMedia
       ? 'empty_message'
       : !editing && groupSkipReason(message, text)
-  if (reason) {
-    logger.info({ chatId, messageId, reason }, 'reply_gate.skip')
-    return false
-  }
+  if (reason) return skip(reason)
 
   const candidates = await findPendingReplies(
     message,
@@ -239,12 +243,7 @@ export async function shouldEngageWithMessage(params: {
       candidates.some(({ reply }) => reply.messageId === invitation.messageId)
     )
   if (!invitation && !candidates.length) {
-    if (!editing)
-      logger.info(
-        { chatId, messageId, reason: 'no_invitation' },
-        'reply_gate.skip',
-      )
-    return false
+    return editing ? false : skip('no_invitation')
   }
   // The generation pipeline counts quoted files too. Only the sender's own
   // attachments are new input for the gate.

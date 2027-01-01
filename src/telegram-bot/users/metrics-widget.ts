@@ -185,6 +185,10 @@ B.forEach((_,i)=>grow($('c'+i),'Y',150+i*35))})
 
 export function buildMetricsWidgetHtml(report: MetricsReport): string {
   const tabs = renderTabs(report)
+  const filter = report.replyFilter
+  const skips = filter
+    ? `<div class="card"><b>Reply filter · ${filter.skipped} skipped before AI</b><br><small>${escapeHtml(filter.breakdown)}</small></div>`
+    : ''
   const buckets = report.timeline.map((bucket) => [
     bucket.count,
     bucket.timeout,
@@ -194,7 +198,7 @@ export function buildMetricsWidgetHtml(report: MetricsReport): string {
 
   return buildWidgetHtml({
     style: WIDGET_ROW_STYLE + STYLE,
-    body: renderHero(report) + renderChart(report) + tabs.html,
+    body: renderHero(report) + skips + renderChart(report) + tabs.html,
     script: `const K=${JSON.stringify(tabs.keys)},B=${JSON.stringify(buckets)},R=${JSON.stringify(ringStops(report))},M=${chartMax(report)},H=${report.hours},S=${report.fromMs},D=${bucketMs},N=${report.toMs}
 ${SCRIPT}`,
   })

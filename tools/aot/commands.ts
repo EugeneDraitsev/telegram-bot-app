@@ -51,7 +51,8 @@ Object.assign(replies, {
   '/x 3': 'sendWidget',
   '/s@sample_bot': /24h Sample chat statistics/,
   '/x 1': /No v2 metrics in the last 1h/,
-  '/x 2': /AI operations · last 2h/,
+  '/x 2': /AI operations · last 2h[\s\S]*4 skipped before AI/,
+  '/x 4': /4 skipped before AI[\s\S]*0 AI operations/,
 })
 
 const cases = [
@@ -221,7 +222,8 @@ async function telegram(request: Request, method: string) {
   } else {
     assert.equal(method, check, text)
   }
-  if (method === 'sendWidget') assert.match(payload.html, /3h/)
+  if (method === 'sendWidget')
+    assert.match(payload.html, /3h[\s\S]*4 skipped before AI/)
   if (method === 'sendDice') assert.equal(payload.emoji, '🎲')
   if (method === 'sendSticker') assert.ok(payload.sticker)
   if (text === '/g tree')
@@ -254,7 +256,8 @@ function redis([operation, key, value, ...args]: string[]) {
       return { result }
     }
     case 'zrange':
-      if (expected[calls].message.text === '/x 1') return { result: [] }
+      if (['/x 1', '/x 4'].includes(expected[calls].message.text))
+        return { result: [] }
       return {
         result: [
           JSON.stringify({
@@ -271,6 +274,14 @@ function redis([operation, key, value, ...args]: string[]) {
     case 'zadd':
     case 'expire':
       return { result: 1 }
+    case 'zcount':
+      return {
+        result:
+          key.endsWith(':skip:sticker') &&
+          ['/x 2', '/x 3', '/x 4'].includes(expected[calls].message.text)
+            ? 4
+            : 0,
+      }
     case 'zremrangebyscore':
       return { result: 0 }
     default:

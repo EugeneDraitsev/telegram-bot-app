@@ -19,6 +19,16 @@ const METRICS_KEY = `agent:metrics:v${METRICS_SCHEMA_VERSION}`
 const METRICS_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export const METRICS_MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000
 const MAX_REPORT_GROUPS = 8
+const REPLY_SKIP_LABELS = {
+  no_invitation: 'Not addressed to bot',
+  sticker: 'Stickers',
+  animation: 'GIFs',
+  emoji: 'Emoji only',
+  empty_message: 'Empty',
+}
+export type ReplySkipReason = keyof typeof REPLY_SKIP_LABELS
+const replySkipKey = (reason: string) => `${METRICS_KEY}:skip:${reason}`
+
 let redisClientOverride: ReturnType<typeof client.getRedisClient> | undefined
 const metricsMaintenanceCache = new TtlCache<string, true>(
   METRICS_MAINTENANCE_INTERVAL_MS,
@@ -81,6 +91,7 @@ export interface MetricsReport {
   toolMedianMs: number
   agenticCalls: number
   commandCalls: number
+  replyFilter?: { skipped: number; breakdown: string }
   modelStages: MetricGroupSummary[]
   tools: MetricGroupSummary[]
   models: MetricGroupSummary[]
@@ -146,20 +157,60 @@ function getMetricsRedisClient(): ReturnType<typeof client.getRedisClient> {
 
 async function maintainMetricsRetention(
   redis: NonNullable<ReturnType<typeof client.getRedisClient>>,
+  key: string,
   now = Date.now(),
 ): Promise<void> {
-  if (metricsMaintenanceCache.get(METRICS_KEY, now)) {
+  if (metricsMaintenanceCache.get(key, now)) {
     return
   }
 
   // Claim the maintenance window before awaiting so concurrent model/tool
   // completions in one invocation do not all issue the same trim command.
-  metricsMaintenanceCache.set(METRICS_KEY, true, now)
+  metricsMaintenanceCache.set(key, true, now)
   try {
-    await redis.zremrangebyscore(METRICS_KEY, 0, now - METRICS_TTL_MS)
+    await redis.zremrangebyscore(key, 0, now - METRICS_TTL_MS)
   } catch (error) {
-    metricsMaintenanceCache.delete(METRICS_KEY)
+    metricsMaintenanceCache.delete(key)
     logger.warn({ error }, 'metrics.cleanup_failed')
+  }
+}
+
+// Skips can outnumber AI operations by orders of magnitude. Keep only a
+// unique member per event so /x can count an exact window without fetching it.
+export async function recordReplySkip(reason: ReplySkipReason): Promise<void> {
+  try {
+    const redis = getMetricsRedisClient()
+    if (!redis) return
+    const key = replySkipKey(reason)
+    await Promise.all([
+      redis.zadd(key, { score: Date.now(), member: randomUUID() }),
+      maintainMetricsRetention(redis, key),
+    ])
+  } catch (error) {
+    logger.warn({ error, reason }, 'metrics.skip_write_failed')
+  }
+}
+
+async function getReplyFilter(fromMs: number, toMs: number) {
+  try {
+    const redis = getMetricsRedisClient()
+    if (!redis) return
+    const reasons = await Promise.all(
+      Object.entries(REPLY_SKIP_LABELS).map(async ([reason, label]) => ({
+        label,
+        count: await redis.zcount(replySkipKey(reason), fromMs, toMs),
+      })),
+    )
+    const skipped = reasons.reduce((sum, { count }) => sum + count, 0)
+    if (!skipped) return
+    const breakdown = reasons
+      .filter(({ count }) => count)
+      .map(({ label, count }) => `${label} ${count}`)
+      .join(' · ')
+    return { skipped, breakdown }
+  } catch (error) {
+    logger.warn({ error }, 'metrics.skip_read_failed')
+    return undefined
   }
 }
 
@@ -204,7 +255,7 @@ export async function recordMetric(entry: MetricEntry): Promise<void> {
         score: timestamp,
         member: JSON.stringify(metricEntry),
       }),
-      maintainMetricsRetention(redis),
+      maintainMetricsRetention(redis, METRICS_KEY),
     ])
   } catch (error) {
     logger.warn(
@@ -264,7 +315,7 @@ export async function getMetrics(
     // The range remains exact even if best-effort physical cleanup fails.
     const [raw] = await Promise.all([
       redis.zrange(METRICS_KEY, fromMs, toMs, { byScore: true }),
-      maintainMetricsRetention(redis),
+      maintainMetricsRetention(redis, METRICS_KEY),
     ])
     return (raw as unknown[])
       .map((value) => {
@@ -403,7 +454,11 @@ export async function getMetricsReport(hoursBack = 24): Promise<MetricsReport> {
   const hours = clampMetricsHours(hoursBack)
   const toMs = Date.now()
   const fromMs = toMs - hours * 60 * 60 * 1000
-  return buildMetricsReport(await getMetrics(fromMs, toMs), hours, toMs)
+  const [entries, replyFilter] = await Promise.all([
+    getMetrics(fromMs, toMs),
+    getReplyFilter(fromMs, toMs),
+  ])
+  return { ...buildMetricsReport(entries, hours, toMs), replyFilter }
 }
 
 export function fmtMs(ms: number): string {
@@ -451,17 +506,26 @@ export function formatMetricsCaption(report: MetricsReport): string {
 }
 
 export function formatMetricsReport(report: MetricsReport): string {
-  if (!report.totalOperations) {
+  const filter = report.replyFilter
+  if (!report.totalOperations && !filter) {
     return `📊 No v2 metrics in the last ${report.hours}h`
   }
 
+  const lines = [`<b>📊 AI operations · last ${report.hours}h</b>`, '']
+  if (filter) {
+    lines.push(
+      `<b>Reply filter · ${filter.skipped} skipped before AI</b>`,
+      filter.breakdown,
+      '',
+    )
+  }
+  if (!report.totalOperations) return [...lines, '0 AI operations'].join('\n')
+
   const successPercent = Math.round(report.successRate * 100)
-  const lines = [
-    `<b>📊 AI operations · last ${report.hours}h</b>`,
-    '',
+  lines.push(
     `<code>${progressBar(report.successRate)} ${successPercent}% healthy · ${report.totalOperations} operations</code>`,
     `🧠 Models: ${report.modelCalls}  🔧 Tools: ${report.toolCalls}  🤖 Agentic: ${report.agenticCalls}  ⚡ Commands: ${report.commandCalls}`,
-  ]
+  )
 
   const incidents: string[] = []
   if (report.outcomes.timeout) {
