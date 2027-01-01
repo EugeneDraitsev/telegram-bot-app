@@ -388,10 +388,14 @@ function ModelRows({ report }: { report: MetricsReport }) {
 export function MetricsDashboard({ report }: { report: MetricsReport }) {
   const success = Math.round(report.successRate * 100)
   const incidents = report.outcomes.timeout + report.outcomes.error
-  const height = Math.max(
-    HEIGHT,
-    MODEL_ROWS_Y + report.models.length * MODEL_ROW_HEIGHT + 56,
-  )
+  const filter = report.replyFilter
+  const offset = filter ? 94 : 0
+  const height =
+    offset +
+    Math.max(
+      HEIGHT,
+      MODEL_ROWS_Y + report.models.length * MODEL_ROW_HEIGHT + 56,
+    )
 
   return (
     <svg
@@ -482,9 +486,38 @@ export function MetricsDashboard({ report }: { report: MetricsReport }) {
         accent={incidents ? COLORS.red : COLORS.green}
       />
 
-      <ActivityChart report={report} />
-      <BusiestOperations report={report} />
-      <ModelRows report={report} />
+      {filter && (
+        <g transform={`translate(${PADDING} 268)`}>
+          <rect
+            width={CONTENT_WIDTH}
+            height={82}
+            rx={20}
+            fill={COLORS.surface}
+            stroke={COLORS.border}
+          />
+          <text x={28} y={33} fill={COLORS.text} fontSize={20} fontWeight={700}>
+            REPLY FILTER
+          </text>
+          <text
+            x={CONTENT_WIDTH - 28}
+            y={33}
+            textAnchor="end"
+            fill={COLORS.cyan}
+            fontSize={20}
+            fontWeight={700}
+          >
+            {filter.skipped} skipped before AI
+          </text>
+          <text x={28} y={61} fill={COLORS.muted} fontSize={17}>
+            {filter.breakdown}
+          </text>
+        </g>
+      )}
+      <g transform={`translate(0 ${offset})`}>
+        <ActivityChart report={report} />
+        <BusiestOperations report={report} />
+        <ModelRows report={report} />
+      </g>
 
       <line
         x1={PADDING}

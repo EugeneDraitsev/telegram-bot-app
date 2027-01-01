@@ -36,9 +36,18 @@ const worstCaseReport = buildMetricsReport(
 
 describe('metrics widget', () => {
   test('stays within the Telegram widget size limits for a busy month', () => {
-    const html = buildMetricsWidgetHtml(worstCaseReport)
+    const html = buildMetricsWidgetHtml({
+      ...worstCaseReport,
+      replyFilter: {
+        skipped: 25164,
+        breakdown:
+          'Not addressed to bot 23753 · Stickers 897 · GIFs 306 · Emoji only 148 · Empty 60',
+      },
+    })
 
     expect(fitsWidgetLimits(html)).toBe(true)
+    expect(html).toContain('25164 skipped before AI')
+    expect(html).toContain('Stickers 897')
     expect(html).not.toContain('\0')
   })
 

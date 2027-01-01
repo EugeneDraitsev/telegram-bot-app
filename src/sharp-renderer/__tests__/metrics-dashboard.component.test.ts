@@ -24,6 +24,27 @@ function metric(
 }
 
 describe('getMetricsDashboardSvg', () => {
+  test('shows local skips separately above the operation chart', async () => {
+    const report = buildMetricsReport(
+      [metric({ type: 'model_call', name: 'reply_gate' })],
+      24,
+      NOW,
+    )
+    const svg = getMetricsDashboardSvg({
+      ...report,
+      replyFilter: {
+        skipped: 350,
+        breakdown: 'Not addressed to bot 329 · Stickers 13 · GIFs 7 · Empty 1',
+      },
+    })
+    expect(svg).toContain('350 skipped before AI')
+    expect(svg).toContain('Not addressed to bot 329')
+    expect(svg).toContain('1/1 successful')
+    expect((await sharp(Buffer.from(svg)).metadata()).height).toBeGreaterThan(
+      980,
+    )
+  })
+
   test('keeps every model, including a rarely used Sunburst, in the report and image', async () => {
     const models = [
       ...Array.from({ length: 10 }, (_, index) => `openai/test-model-${index}`),

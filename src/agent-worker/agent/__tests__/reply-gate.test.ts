@@ -90,6 +90,7 @@ describe('shouldEngageWithMessage', () => {
     process.env.OPENAI_API_KEY = 'test-key'
     process.env.GEMINI_API_KEY = 'test-google-key'
     spyOn(common, 'recordMetric').mockResolvedValue(undefined)
+    spyOn(common, 'recordReplySkip').mockResolvedValue(undefined)
     spyOn(common.logger, 'info').mockImplementation(() => {})
     spyOn(common.logger, 'warn').mockImplementation(() => {})
     spyOn(ai, 'generateText').mockRejectedValue(
@@ -108,6 +109,27 @@ describe('shouldEngageWithMessage', () => {
   test('skips classification for an empty message without media', async () => {
     await expect(classify('')).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
+    expect(common.recordReplySkip).toHaveBeenCalledWith('empty_message')
+  })
+
+  test('counts only local skips, excluding model decisions and late edits', async () => {
+    await classify('привет всем')
+    await classify('👍')
+    await classifyMessage({ sticker: { file_id: 'webp' } }, botReply)
+    await classifyMessage({ animation: { file_id: 'gif' } }, botReply)
+    await classify(message.text!)
+    await shouldEngageWithMessage({
+      message,
+      textContent: message.text!,
+      hasMedia: false,
+      editUpdateId: 7,
+    })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(common.recordReplySkip).toHaveBeenCalledTimes(4)
+    expect(common.recordReplySkip).toHaveBeenCalledWith('no_invitation')
+    expect(common.recordReplySkip).toHaveBeenCalledWith('emoji')
+    expect(common.recordReplySkip).toHaveBeenCalledWith('sticker')
+    expect(common.recordReplySkip).toHaveBeenCalledWith('animation')
   })
 
   test.each([

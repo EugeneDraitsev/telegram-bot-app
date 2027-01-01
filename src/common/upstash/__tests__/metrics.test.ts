@@ -3,14 +3,18 @@ import { mock, spyOn } from 'bun:test'
 import type { Redis } from '@upstash/redis'
 
 const mockZadd = mock()
+const mockZcount = mock()
 const mockZrange = mock()
 const mockZremrangebyscore = mock()
 
 const {
   buildMetricsReport,
   clearMetricsMaintenanceCache,
+  formatMetricsReport,
   getMetrics,
+  getMetricsReport,
   recordMetric,
+  recordReplySkip,
   setMetricsRedisClientForTests,
   timedCall,
 } = require('../metrics') as typeof import('../metrics')
@@ -18,6 +22,7 @@ const {
 function mockRedisClient(): Redis {
   return {
     zadd: mockZadd,
+    zcount: mockZcount,
     zrange: mockZrange,
     zremrangebyscore: mockZremrangebyscore,
   } as unknown as Redis
@@ -26,9 +31,98 @@ function mockRedisClient(): Redis {
 beforeEach(() => {
   clearMetricsMaintenanceCache()
   mockZadd.mockReset()
+  mockZcount.mockReset().mockResolvedValue(0)
   mockZrange.mockReset()
   mockZremrangebyscore.mockReset().mockResolvedValue(0)
   setMetricsRedisClientForTests(mockRedisClient())
+})
+
+afterEach(() => {
+  setMetricsRedisClientForTests(undefined)
+})
+
+describe('reply filter', () => {
+  test('keeps simultaneous skips distinct and trims each reason separately', async () => {
+    const now = spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+    try {
+      await Promise.all([
+        recordReplySkip('sticker'),
+        recordReplySkip('sticker'),
+        recordReplySkip('emoji'),
+      ])
+    } finally {
+      now.mockRestore()
+    }
+    const [[key, first], [, second], [otherKey]] = mockZadd.mock.calls
+    expect(key).toEndWith(':skip:sticker')
+    expect(otherKey).toEndWith(':skip:emoji')
+    expect(first.score).toBe(second.score)
+    expect(first.member).not.toBe(second.member)
+    expect(mockZremrangebyscore).toHaveBeenCalledTimes(2)
+  })
+
+  test('counts the same time range without changing AI volume, health or latency', async () => {
+    mockZcount.mockImplementation(async (key: string) =>
+      key.endsWith(':no_invitation') ? 329 : key.endsWith(':sticker') ? 13 : 0,
+    )
+    mockZrange.mockResolvedValue([
+      {
+        type: 'model_call',
+        source: 'agentic',
+        name: 'reply_gate',
+        chatId: 1,
+        timestamp: Date.now(),
+        durationMs: 120,
+        success: false,
+      },
+    ])
+    const report = await getMetricsReport(35)
+    expect(mockZcount).toHaveBeenCalledTimes(5)
+    for (const [, from, to] of mockZcount.mock.calls) {
+      expect([from, to]).toEqual([report.fromMs, report.toMs])
+    }
+    expect(report.replyFilter).toEqual({
+      skipped: 342,
+      breakdown: 'Not addressed to bot 329 · Stickers 13',
+    })
+    expect(report.totalOperations).toBe(1)
+    expect(report.successRate).toBe(0)
+    expect(report.medianMs).toBe(120)
+    expect(report.timeline.at(-1)?.count).toBe(1)
+    expect(formatMetricsReport(report)).toContain('342 skipped before AI')
+  })
+
+  test('reports skips during quiet hours without claiming 0% health', async () => {
+    mockZrange.mockResolvedValue([])
+    mockZcount.mockResolvedValueOnce(12)
+    const text = formatMetricsReport(await getMetricsReport(1))
+    expect(text).toContain('12 skipped before AI')
+    expect(text).toContain('0 AI operations')
+    expect(text).not.toContain('healthy')
+    expect(formatMetricsReport(await getMetricsReport(1))).toContain(
+      'No v2 metrics',
+    )
+  })
+
+  test('skip failures do not interrupt the worker or hide existing AI metrics', async () => {
+    mockZadd.mockRejectedValue(new Error('redis down'))
+    await recordReplySkip('no_invitation')
+    mockZcount.mockRejectedValue(new Error('redis down'))
+    mockZrange.mockResolvedValue([
+      {
+        type: 'model_call',
+        source: 'agentic',
+        name: 'routing',
+        chatId: 1,
+        timestamp: Date.now(),
+        durationMs: 10,
+        success: true,
+      },
+    ])
+    const report = await getMetricsReport()
+    expect(report.replyFilter).toBeUndefined()
+    expect(report.modelCalls).toBe(1)
+  })
 })
 
 describe('recordMetric', () => {
